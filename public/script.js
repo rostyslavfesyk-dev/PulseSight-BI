@@ -1,0 +1,3310 @@
+/* ─── Opening Animation ──────────────────────────────────────────────────── */
+(function initSplash() {
+  const splash = document.getElementById("splash");
+  if (!splash) return;
+
+  // Spawn floating particles
+  const container = document.getElementById("splash-particles");
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight / 2;
+  const count = 28;
+
+  for (let i = 0; i < count; i++) {
+    const el = document.createElement("div");
+    el.className = "splash-particle";
+
+    // Random position near center
+    const angle = Math.random() * Math.PI * 2;
+    const radius = 60 + Math.random() * 140;
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+
+    // Random drift outward
+    const driftAngle = angle + (Math.random() - 0.5) * 0.8;
+    const driftDist = 80 + Math.random() * 160;
+    const dx = Math.cos(driftAngle) * driftDist;
+    const dy = Math.sin(driftAngle) * driftDist;
+
+    el.style.left = x + "px";
+    el.style.top  = y + "px";
+    el.style.setProperty("--dx", dx + "px");
+    el.style.setProperty("--dy", dy + "px");
+    el.style.setProperty("--dur", (1.8 + Math.random() * 1.4).toFixed(2) + "s");
+    el.style.setProperty("--delay", (0.3 + Math.random() * 1.2).toFixed(2) + "s");
+
+    // Vary size and color slightly
+    const size = 2 + Math.random() * 3;
+    el.style.width  = size + "px";
+    el.style.height = size + "px";
+    const blue = Math.random() > 0.4;
+    el.style.background = blue
+      ? `rgba(${100 + Math.round(Math.random()*50)}, ${160 + Math.round(Math.random()*60)}, 255, 0.8)`
+      : `rgba(251, ${100 + Math.round(Math.random()*30)}, ${100 + Math.round(Math.random()*40)}, 0.7)`;
+
+    container.appendChild(el);
+  }
+
+  function exitSplash(fast) {
+    if (splash.classList.contains("splash-exit")) return;
+    if (fast) splash.style.animationDuration = "0.3s";
+    // Trigger content reveal at the same moment splash starts fading
+    document.body.classList.add("dashboard-entering");
+    splash.classList.add("splash-exit");
+    splash.addEventListener("animationend", () => splash.remove(), { once: true });
+  }
+
+  // Auto-dismiss after animation completes
+  const TOTAL_MS = 3300;
+  setTimeout(() => exitSplash(false), TOTAL_MS);
+
+  // Click anywhere to skip
+  splash.addEventListener("click", () => exitSplash(true));
+})();
+/* ─── End Opening Animation ──────────────────────────────────────────────── */
+
+const aiFab = document.getElementById("ai-fab");
+const aiPanel = document.getElementById("ai-panel");
+const aiClose = document.getElementById("ai-close");
+const aiHome = document.getElementById("ai-home");
+const aiChat = document.getElementById("ai-chat");
+const aiChatKit = document.getElementById("ai-chatkit");
+const aiBody = document.getElementById("ai-body");
+const aiForm = document.getElementById("ai-form"); // home composer
+const aiMessage = document.getElementById("ai-message"); // textarea
+const aiChips = document.getElementById("ai-chips");
+const aiChatForm = document.getElementById("ai-chat-form");
+const aiChatMessage = document.getElementById("ai-chat-message");
+const dataSelect = document.getElementById("ai-data-select");
+const vizSelect = document.getElementById("ai-viz-select");
+const chatDataSelect = document.getElementById("ai-chat-data");
+const chatVizSelect = document.getElementById("ai-chat-viz");
+const widgetTarget = document.getElementById("ai-widgets");
+const chatkitRoot = document.getElementById("chatkit-root");
+const chatkitFallback = document.getElementById("chatkit-fallback");
+const notifyToggle = document.getElementById("notify-toggle");
+const notifyPopover = document.getElementById("notify-popover");
+const reportsToggle = document.getElementById("reports-toggle");
+const reportsPopover = document.getElementById("reports-popover");
+const actionDock = document.getElementById("action-dock");
+const dashboardKpis = document.getElementById("dashboard-kpis");
+const dashboardGrid = document.getElementById("dashboard-grid");
+const modeButtons = document.querySelectorAll("[data-dashboard-mode]");
+const customQueryForm = document.getElementById("custom-query");
+const customQueryInput = document.getElementById("custom-query-input");
+const customQueryHint = document.getElementById("custom-query-hint");
+const addWidgetButton = document.getElementById("add-widget");
+const widgetPicker = document.getElementById("widget-picker");
+const widgetPickerGrid = document.getElementById("widget-picker-grid");
+const manageDataButton = document.getElementById("manage-data");
+const dataManager = document.getElementById("data-manager");
+const dataFlowCanvas = document.getElementById("data-flow-canvas");
+const dataFlowStage = document.getElementById("data-flow-stage");
+const reportOverlay = document.getElementById("report-overlay");
+const reportOverlayTitle = document.getElementById("report-overlay-title");
+const reportAiMessages = document.getElementById("report-ai-messages");
+const reportAiStatus = document.getElementById("report-ai-status");
+const reportGenerator = document.getElementById("report-generator");
+const reportGeneratorOpen = document.getElementById("report-generator-open");
+const reportGeneratorSelected = document.getElementById("report-generator-selected");
+const reportGeneratorChips = document.getElementById("report-generator-chips");
+const reportGeneratorSubmit = document.getElementById("report-generator-submit");
+const aiSuggestHome = document.getElementById("ai-suggest-home");
+const aiSuggestChat = document.getElementById("ai-suggest-chat");
+
+const AI_WIDGET_PLACEMENT = "chat";
+
+const preferences = {
+  dataKey: "auto",
+  vizType: "auto"
+};
+
+const visualsOnly = false;
+const showInsights = true;
+
+let chatkitInitialized = false;
+let chatkitEnabled = false;
+let chatkitInitAttempted = false;
+
+let dataStore = null;
+let currentDashboardMode = "executive";
+let currentDashboardConfig = null;
+let reportTimers = [];
+let customWidgetCount = 0;
+let selectedReportType = null;
+let selectedReportData = new Set();
+let pendingClarification = null;
+let suggestionIndex = [
+  "readmission rate",
+  "length of stay",
+  "operating margin",
+  "net revenue",
+  "payer mix",
+  "case mix index",
+  "quality composite",
+  "ED wait time",
+  "bed turnover",
+  "staffing variance",
+  "denial rate",
+  "days in AR",
+  "first pass yield",
+  "care gaps",
+  "health equity",
+  "SDOH screening",
+  "pajama time",
+  "clinic no-shows",
+  "OR utilization",
+  "turnaround time",
+  "service line",
+  "facility benchmark"
+];
+
+const loadData = async () => {
+  try {
+    const response = await fetch("/data.json", { cache: "no-store" });
+    if (!response.ok) throw new Error("Data fetch failed");
+    dataStore = await response.json();
+  } catch (error) {
+    console.warn("Using fallback data. Reason:", error?.message || error);
+    dataStore = {
+      meta: { system: "PulseSight Health", period: "FY2026 YTD" },
+      trends: {
+        months: ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"],
+        readmissionRate: [12.6, 10.1, 12.0, 9.2, 11.4, 9.0]
+      },
+      payerMix: [
+        { payer: "Medicare", share: 42 },
+        { payer: "Medicaid", share: 28 },
+        { payer: "Commercial", share: 24 },
+        { payer: "Self Pay", share: 6 }
+      ],
+      facilities: [
+        { name: "Northview Medical", margin: 6.4, qualityScore: 92 },
+        { name: "Eastwood Memorial", margin: 4.8, qualityScore: 88 },
+        { name: "Harborline", margin: -1.2, qualityScore: 94 }
+      ]
+    };
+  }
+};
+
+const formatCurrency = (value, compact = true) => {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  const abs = Math.abs(value);
+  if (compact) {
+    if (abs >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(1)}B`;
+    if (abs >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
+    if (abs >= 1_000) return `$${(value / 1_000).toFixed(1)}k`;
+  }
+  return `$${value.toLocaleString()}`;
+};
+
+const formatPercent = (value) => {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  const digits = Math.abs(value) >= 10 ? 0 : 1;
+  return `${Number(value).toFixed(digits)}%`;
+};
+
+const formatNumber = (value, digits = 1) => {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  return Number(value).toFixed(digits);
+};
+
+const computeDelta = (series = []) => {
+  if (!Array.isArray(series) || series.length < 2) return { delta: 0, pct: 0 };
+  const last = Number(series[series.length - 1]) || 0;
+  const prev = Number(series[series.length - 2]) || 0;
+  const delta = last - prev;
+  const pct = prev !== 0 ? (delta / prev) * 100 : 0;
+  return { delta, pct };
+};
+
+const setDeltaEl = (el, pct, prefix = "") => {
+  if (!el) return;
+  const isUp = pct >= 0;
+  el.classList.toggle("up", isUp);
+  el.classList.toggle("down", !isUp);
+  const valueEl = el.querySelector("span");
+  if (valueEl) valueEl.textContent = `${prefix}${isUp ? "+" : ""}${formatPercent(pct)}`;
+};
+
+const escapeHtml = (value) =>
+  String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const downloadSvg = (svgString, filename) => {
+  const blob = new Blob([svgString], { type: "image/svg+xml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 300);
+};
+
+const buildLineSvgForDownload = (title, labels = [], series = []) => {
+  if (!series.length) return "";
+  const width = 800;
+  const height = 360;
+  const pad = { top: 44, right: 32, bottom: 56, left: 52 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const count = Math.max(series.length, 1);
+  let min = Math.min(...series, 0);
+  let max = Math.max(...series, 1);
+  if (min === max) {
+    min -= 1;
+    max += 1;
+  }
+  const range = max - min;
+  const scaleX = (idx) => pad.left + (idx / (count - 1 || 1)) * innerW;
+  const scaleY = (val) => pad.top + innerH - ((val - min) / range) * innerH;
+
+  const points = series.map((value, idx) => `${scaleX(idx)} ${scaleY(value)}`).join(" ");
+  const areaPath =
+    `M${pad.left} ${pad.top + innerH} ` +
+    series.map((value, idx) => `L${scaleX(idx)} ${scaleY(value)}`).join(" ") +
+    ` L${pad.left + innerW} ${pad.top + innerH} Z`;
+
+  const yTicks = 4;
+  const gridLines = Array.from({ length: yTicks + 1 })
+    .map((_, idx) => {
+      const y = pad.top + (innerH / yTicks) * idx;
+      return `<line x1="${pad.left}" y1="${y}" x2="${pad.left + innerW}" y2="${y}" />`;
+    })
+    .join("");
+
+  const xLabels = labels.length ? labels : series.map((_, idx) => `P${idx + 1}`);
+  const step = Math.max(1, Math.ceil(xLabels.length / 6));
+  const xTicks = xLabels
+    .map((label, idx) => {
+      if (idx % step !== 0 && idx !== xLabels.length - 1) return "";
+      const x = scaleX(idx);
+      const y = pad.top + innerH + 24;
+      return `<text x="${x}" y="${y}" text-anchor="middle">${escapeHtml(label)}</text>`;
+    })
+    .join("");
+
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(
+    title
+  )}">
+      <rect width="100%" height="100%" fill="#ffffff" />
+      <text x="${pad.left}" y="26" font-size="16" font-family="Arial" fill="#0f172a" font-weight="600">${escapeHtml(
+    title
+  )}</text>
+      <g stroke="#e2e8f0" stroke-width="1">${gridLines}</g>
+      <path d="${areaPath}" fill="rgba(56,189,248,0.25)" />
+      <polyline fill="none" stroke="#0f766e" stroke-width="3" points="${points}" />
+      <g fill="#64748b" font-size="11" font-family="Arial">${xTicks}</g>
+    </svg>
+  `.trim();
+};
+
+const buildBarSvgForDownload = (title, labels = [], series = []) => {
+  if (!series.length) return "";
+  const width = 800;
+  const height = 360;
+  const pad = { top: 44, right: 24, bottom: 70, left: 48 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const count = Math.max(series.length, 1);
+  const maxVal = Math.max(...series, 1);
+  const barArea = innerW / count;
+  const barWidth = Math.min(56, barArea * 0.6);
+  const barGap = barArea - barWidth;
+
+  const bars = series
+    .map((value, idx) => {
+      const heightPct = Math.max(0, value) / maxVal;
+      const barHeight = innerH * heightPct;
+      const x = pad.left + idx * barArea + barGap / 2;
+      const y = pad.top + innerH - barHeight;
+      const label = labels[idx] || `P${idx + 1}`;
+      const shortLabel = label.length > 12 ? `${label.slice(0, 10)}…` : label;
+      return `
+        <g>
+          <rect x="${x}" y="${y}" width="${barWidth}" height="${barHeight}" fill="#2563eb" rx="6" />
+          <text x="${x + barWidth / 2}" y="${y - 6}" text-anchor="middle" font-size="11" fill="#0f172a">${escapeHtml(
+        value
+      )}</text>
+          <text x="${x + barWidth / 2}" y="${pad.top + innerH + 26}" text-anchor="middle" font-size="11" fill="#64748b">${escapeHtml(
+        shortLabel
+      )}</text>
+        </g>
+      `;
+    })
+    .join("");
+
+  return `
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(
+    title
+  )}">
+      <rect width="100%" height="100%" fill="#ffffff" />
+      <text x="${pad.left}" y="26" font-size="16" font-family="Arial" fill="#0f172a" font-weight="600">${escapeHtml(
+    title
+  )}</text>
+      <line x1="${pad.left}" y1="${pad.top + innerH}" x2="${pad.left + innerW}" y2="${
+    pad.top + innerH
+  }" stroke="#e2e8f0" />
+      ${bars}
+    </svg>
+  `.trim();
+};
+
+const downloadWidgetChart = (widget) => {
+  if (!widget || !widget.data) return;
+  const labels = widget.data.labels || [];
+  const series = (widget.data.series || []).map((value) => Number(value) || 0);
+  const title = widget.title || "ai-chart";
+  const safeTitle = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
+
+  let svgString = "";
+  if (widget.type === "line") {
+    svgString = buildLineSvgForDownload(title, labels, series);
+  }
+  if (widget.type === "bar") {
+    svgString = buildBarSvgForDownload(title, labels, series);
+  }
+
+  if (!svgString) return;
+  downloadSvg(svgString, `${safeTitle || "ai-chart"}.svg`);
+};
+
+const buildClarifyingQuestions = (message) => {
+  const steps = [
+    {
+      id: "facility",
+      label: "Facility",
+      question: "Which facility or system should I use?",
+      chips: []
+    },
+    {
+      id: "period",
+      label: "Time period",
+      question: "What time period should I analyze?",
+      chips: ["FY2026 YTD", "Last 30 days", "Last quarter"]
+    },
+    {
+      id: "output",
+      label: "Output",
+      question: "Preferred output: summary, table, or chart?",
+      chips: ["Summary", "Table", "Chart"]
+    }
+  ];
+
+  if (dataStore?.facilities?.length) {
+    steps[0].chips = dataStore.facilities.slice(0, 4).map((facility) => facility.name);
+  }
+
+  if (message.toLowerCase().includes("facility")) {
+    steps[0].chips.unshift("All facilities");
+  }
+
+  return steps;
+};
+
+const renderClarifyingMessage = ({ question, chips = [], index = 0, total = 1 }, targetEl) => {
+  const wrapper = targetEl || document.createElement("div");
+  wrapper.className = "message ai clarify";
+  wrapper.innerHTML = `
+    <div class="clarify-title">Quick clarifier ${total > 1 ? `${index + 1}/${total}` : ""}</div>
+    <div class="clarify-question">${question}</div>
+    <div class="clarify-hint">Reply with a quick answer or tap a suggestion.</div>
+    ${
+      chips.length
+        ? `<div class="suggestion-pills">${chips
+            .map(
+              (chip) =>
+                `<button class="suggestion-pill" type="button" data-suggestion="${chip.replace(
+                  /"/g,
+                  "&quot;"
+                )}">${chip}</button>`
+            )
+            .join("")}</div>`
+        : ""
+    }
+  `;
+  if (!targetEl) {
+    aiBody.appendChild(wrapper);
+  }
+  aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+const createThinkingBubble = () => {
+  const bubble = document.createElement("div");
+  bubble.className = "message ai thinking";
+  bubble.innerHTML = `
+    <div class="thinking-label">Thinking...</div>
+    <div class="thinking-skeleton">
+      <div class="thinking-bar"></div>
+      <div class="thinking-bar short"></div>
+    </div>
+  `;
+  return bubble;
+};
+
+const buildSuggestionIndex = (data) => {
+  const items = new Set(suggestionIndex);
+  const safePush = (value) => {
+    if (!value) return;
+    items.add(String(value));
+  };
+
+  data?.facilities?.forEach((facility) => safePush(facility?.name));
+  data?.payerMix?.forEach((payer) => safePush(payer?.payer));
+  data?.serviceLines?.forEach((line) => safePush(line?.service));
+  data?.quality?.forEach((metric) => safePush(metric?.metric));
+  data?.careGaps?.forEach((gap) => safePush(gap?.gap));
+
+  if (data?.kpis) {
+    safePush("net patient revenue");
+    safePush("operating margin");
+    safePush("average LOS");
+    safePush("readmission rate");
+  }
+
+  if (data?.operations) {
+    safePush("ED wait time");
+    safePush("bed turnover");
+    safePush("staffing variance");
+    safePush("overtime hours");
+  }
+
+  if (data?.revenueCycle) {
+    safePush("clean claims");
+    safePush("days in AR");
+    safePush("first pass yield");
+    safePush("denial rate");
+  }
+
+  suggestionIndex = Array.from(items);
+};
+
+const getFragmentInfo = (inputEl) => {
+  const value = inputEl.value || "";
+  const cursor = inputEl.selectionStart ?? value.length;
+  const start = Math.max(value.lastIndexOf(" ", cursor - 1), value.lastIndexOf("\n", cursor - 1), value.lastIndexOf(",", cursor - 1));
+  const tokenStart = start === -1 ? 0 : start + 1;
+  const fragment = value.slice(tokenStart, cursor);
+  return { value, cursor, tokenStart, fragment };
+};
+
+const findSuggestions = (fragment) => {
+  const text = fragment.trim().toLowerCase();
+  if (text.length < 2) return [];
+  const starts = [];
+  const contains = [];
+
+  suggestionIndex.forEach((item) => {
+    const lower = item.toLowerCase();
+    if (lower.startsWith(text)) {
+      starts.push(item);
+    } else if (lower.includes(text)) {
+      contains.push(item);
+    }
+  });
+
+  return [...starts, ...contains].slice(0, 3);
+};
+
+const renderPredictSuggestions = (popover, suggestions) => {
+  if (!popover) return;
+  if (!suggestions.length) {
+    popover.hidden = true;
+    popover.currentSuggestions = [];
+    popover.currentIndex = 0;
+    return;
+  }
+
+  popover.hidden = false;
+  popover.currentSuggestions = suggestions;
+  popover.currentIndex = 0;
+  popover.innerHTML = suggestions
+    .map(
+      (suggestion, idx) => `
+        <button class="ai-suggest-btn${idx === 0 ? " active" : ""}" type="button" data-suggestion="${escapeHtml(
+        suggestion
+      )}">
+          <span class="ai-suggest-label">${escapeHtml(suggestion)}</span>
+          <span class="ai-suggest-hint">${idx === 0 ? "Tab to apply" : "Click"}</span>
+        </button>
+      `
+    )
+    .join("");
+};
+
+const highlightSuggestion = (popover, index) => {
+  if (!popover) return;
+  const buttons = Array.from(popover.querySelectorAll(".ai-suggest-btn"));
+  if (!buttons.length) return;
+  const safeIndex = ((index % buttons.length) + buttons.length) % buttons.length;
+  buttons.forEach((btn, idx) => btn.classList.toggle("active", idx === safeIndex));
+  popover.currentIndex = safeIndex;
+};
+
+const getCaretCoordinates = (inputEl) => {
+  if (!inputEl) return { x: 0, y: 0 };
+  const caretIndex = inputEl.selectionStart ?? (inputEl.value || "").length;
+  const isTextarea = inputEl.tagName === "TEXTAREA";
+  const style = window.getComputedStyle(inputEl);
+  const mirror = document.createElement("div");
+  const props = [
+    "boxSizing",
+    "width",
+    "height",
+    "overflowX",
+    "overflowY",
+    "borderTopWidth",
+    "borderRightWidth",
+    "borderBottomWidth",
+    "borderLeftWidth",
+    "paddingTop",
+    "paddingRight",
+    "paddingBottom",
+    "paddingLeft",
+    "fontStyle",
+    "fontVariant",
+    "fontWeight",
+    "fontStretch",
+    "fontSize",
+    "fontFamily",
+    "lineHeight",
+    "letterSpacing",
+    "textTransform",
+    "textIndent",
+    "textAlign"
+  ];
+
+  props.forEach((prop) => {
+    mirror.style[prop] = style[prop];
+  });
+  mirror.style.position = "fixed";
+  mirror.style.top = "-9999px";
+  mirror.style.left = "-9999px";
+  mirror.style.whiteSpace = isTextarea ? "pre-wrap" : "pre";
+  mirror.style.wordWrap = isTextarea ? "break-word" : "normal";
+  mirror.style.overflow = "auto";
+
+  const value = inputEl.value || "";
+  const before = value.slice(0, caretIndex);
+  const after = value.slice(caretIndex);
+  mirror.textContent = before;
+
+  const span = document.createElement("span");
+  span.textContent = after || ".";
+  mirror.appendChild(span);
+  document.body.appendChild(mirror);
+
+  mirror.scrollTop = inputEl.scrollTop;
+  mirror.scrollLeft = inputEl.scrollLeft;
+
+  const spanRect = span.getBoundingClientRect();
+  const mirrorRect = mirror.getBoundingClientRect();
+  const x = spanRect.left - mirrorRect.left;
+  const y = spanRect.top - mirrorRect.top;
+  mirror.remove();
+
+  return { x, y };
+};
+
+const positionPredictPopover = (inputEl, popover) => {
+  if (!inputEl || !popover || popover.hidden) return;
+  const container = popover.parentElement;
+  if (!container) return;
+  const inputRect = inputEl.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  const { x, y } = getCaretCoordinates(inputEl);
+  const lineHeight = parseFloat(window.getComputedStyle(inputEl).lineHeight) || 20;
+  const leftRaw = inputRect.left - containerRect.left + x;
+  const top = inputRect.top - containerRect.top + y + lineHeight + 4;
+  const maxLeft = container.clientWidth - popover.offsetWidth - 8;
+  const left = Math.min(Math.max(leftRaw, 8), Math.max(maxLeft, 8));
+  popover.style.left = `${left}px`;
+  popover.style.top = `${top}px`;
+};
+
+const applySuggestion = (inputEl, suggestion) => {
+  if (!inputEl || !suggestion) return;
+  const { value, cursor, tokenStart } = getFragmentInfo(inputEl);
+  const before = value.slice(0, tokenStart);
+  const after = value.slice(cursor);
+  const spacer = after.startsWith(" ") ? "" : " ";
+  const nextValue = `${before}${suggestion}${spacer}${after}`;
+  inputEl.value = nextValue;
+  const caretPos = before.length + suggestion.length + spacer.length;
+  inputEl.setSelectionRange(caretPos, caretPos);
+  inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+};
+
+const setupSuggestions = (inputEl, popover) => {
+  if (!inputEl || !popover) return;
+
+  const update = () => {
+    const { fragment } = getFragmentInfo(inputEl);
+    const suggestions = findSuggestions(fragment);
+    renderPredictSuggestions(popover, suggestions);
+    positionPredictPopover(inputEl, popover);
+  };
+
+  inputEl.addEventListener("input", update);
+  inputEl.addEventListener("focus", update);
+  inputEl.addEventListener("scroll", update);
+  window.addEventListener("resize", update);
+  inputEl.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (popover) popover.hidden = true;
+    }, 120);
+  });
+
+  inputEl.addEventListener("keydown", (event) => {
+    if (!popover || popover.hidden) return;
+    const suggestions = popover.currentSuggestions || [];
+    if (!suggestions.length) return;
+
+    if (event.key === "Tab" && !event.shiftKey) {
+      event.preventDefault();
+      const idx = popover.currentIndex ?? 0;
+      applySuggestion(inputEl, suggestions[idx] || suggestions[0]);
+      popover.hidden = true;
+      return;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      highlightSuggestion(popover, (popover.currentIndex ?? 0) + 1);
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      highlightSuggestion(popover, (popover.currentIndex ?? 0) - 1);
+      return;
+    }
+
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const idx = popover.currentIndex ?? 0;
+      applySuggestion(inputEl, suggestions[idx] || suggestions[0]);
+      popover.hidden = true;
+    }
+  });
+
+  popover.addEventListener("click", (event) => {
+    const btn = event.target.closest(".ai-suggest-btn");
+    if (!btn) return;
+    const suggestion = btn.dataset.suggestion;
+    applySuggestion(inputEl, suggestion);
+    popover.hidden = true;
+    inputEl.focus();
+  });
+};
+
+const buildNotifyChart = (labels = [], series = []) => {
+  const canvas = document.getElementById("notify-chart-canvas");
+  const axis = document.getElementById("notify-chart-axis");
+  if (!canvas || !axis || !series.length) return;
+
+  const width = 520;
+  const height = 160;
+  const pad = { top: 12, right: 10, bottom: 26, left: 10 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const min = Math.min(...series);
+  const max = Math.max(...series);
+  const range = max - min || 1;
+  const count = series.length;
+  const scaleX = (idx) => pad.left + (idx / (count - 1 || 1)) * innerW;
+  const scaleY = (val) => pad.top + innerH - ((val - min) / range) * innerH;
+
+  const points = series.map((val, idx) => `${scaleX(idx)} ${scaleY(val)}`).join(" ");
+  const areaPath =
+    `M${pad.left} ${pad.top + innerH} ` +
+    series.map((val, idx) => `L${scaleX(idx)} ${scaleY(val)}`).join(" ") +
+    ` L${pad.left + innerW} ${pad.top + innerH} Z`;
+
+  const avg = series.reduce((sum, val) => sum + val, 0) / series.length;
+  const avgY = scaleY(avg);
+
+  canvas.innerHTML = `
+    <svg viewBox="0 0 ${width} ${height}" aria-label="Net revenue chart">
+      <defs>
+        <linearGradient id="notifyFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.4" />
+          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <path d="${points}" fill="none" stroke="#2563eb" stroke-width="3" />
+      <path d="${areaPath}" fill="url(#notifyFill)" />
+      <line x1="${pad.left}" y1="${avgY}" x2="${pad.left + innerW}" y2="${avgY}" stroke="#ef4444" stroke-dasharray="6 6" />
+    </svg>
+  `;
+
+  const axisLabels = labels.length ? labels : series.map((_, idx) => `P${idx + 1}`);
+  axis.innerHTML = axisLabels.map((label) => `<span>${label}</span>`).join("");
+};
+
+const updateNotifyPanel = () => {
+  if (!dataStore) return;
+  const trends = dataStore.trends || {};
+  const months = trends.months || [];
+  const netRevenue = trends.netRevenue || [];
+  const readmission = trends.readmissionRate || [];
+  const los = trends.averageLosDays || [];
+  const cmi = trends.caseMixIndex || [];
+
+  const metricMap = [
+    {
+      key: "metric-1",
+      label: "Net Revenue",
+      badge: "NR",
+      value: netRevenue[netRevenue.length - 1],
+      valueFormatter: (val) => formatCurrency((val || 0) * 1_000_000),
+      delta: computeDelta(netRevenue).pct
+    },
+    {
+      key: "metric-2",
+      label: "Readmission Rate",
+      badge: "RR",
+      value: readmission[readmission.length - 1],
+      valueFormatter: (val) => formatPercent(val),
+      delta: computeDelta(readmission).pct
+    },
+    {
+      key: "metric-3",
+      label: "Average LOS",
+      badge: "LOS",
+      value: los[los.length - 1],
+      valueFormatter: (val) => `${formatNumber(val, 1)} days`,
+      delta: computeDelta(los).pct
+    },
+    {
+      key: "metric-4",
+      label: "Case Mix Index",
+      badge: "CMI",
+      value: cmi[cmi.length - 1],
+      valueFormatter: (val) => formatNumber(val, 2),
+      delta: computeDelta(cmi).pct
+    }
+  ];
+
+  metricMap.forEach((metric) => {
+    const labelEl = document.querySelector(`[data-notify-label="${metric.key}"]`);
+    const badgeEl = document.querySelector(`[data-notify-badge="${metric.key}"]`);
+    const valueEl = document.querySelector(`[data-notify-value="${metric.key}"]`);
+    const deltaEl = document.querySelector(`[data-notify-delta="${metric.key}"]`);
+    if (labelEl) labelEl.textContent = metric.label;
+    if (badgeEl) badgeEl.textContent = metric.badge;
+    if (valueEl) valueEl.textContent = metric.valueFormatter(metric.value);
+    setDeltaEl(deltaEl, metric.delta);
+  });
+
+  const chartTitle = document.querySelector("[data-notify-chart-title]");
+  const chartValue = document.querySelector("[data-notify-chart-value]");
+  const chartDelta = document.querySelector("[data-notify-chart-delta]");
+  if (chartTitle) chartTitle.textContent = "Net Revenue";
+  if (chartValue) {
+    const last = netRevenue[netRevenue.length - 1] || 0;
+    chartValue.textContent = formatCurrency(last * 1_000_000);
+  }
+  if (chartDelta) setDeltaEl(chartDelta, computeDelta(netRevenue).pct);
+
+  buildNotifyChart(months, netRevenue);
+};
+
+const getLatest = (series = []) => series[series.length - 1] ?? 0;
+const getPrev = (series = []) => series[series.length - 2] ?? series[series.length - 1] ?? 0;
+const getDeltaPct = (series = []) => {
+  const last = Number(getLatest(series)) || 0;
+  const prev = Number(getPrev(series)) || 0;
+  if (!prev) return 0;
+  return ((last - prev) / prev) * 100;
+};
+
+const formatCompactNumber = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return value ?? "--";
+  const abs = Math.abs(num);
+  if (abs >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(num / 1_000).toFixed(1)}k`;
+  if (abs >= 100) return `${num.toFixed(0)}`;
+  if (abs >= 10) return `${num.toFixed(1)}`;
+  return `${num.toFixed(2)}`;
+};
+
+const buildPercentSegments = (labels = [], values = []) => {
+  const numeric = values.map((value) => Number(value) || 0);
+  const total = numeric.reduce((sum, value) => sum + value, 0) || 1;
+  const segments = labels.map((label, idx) => ({
+    label,
+    value: Math.round((numeric[idx] / total) * 100)
+  }));
+  const sum = segments.reduce((acc, seg) => acc + seg.value, 0);
+  if (segments.length && sum !== 100) {
+    segments[segments.length - 1].value = Math.max(0, segments[segments.length - 1].value + (100 - sum));
+  }
+  return segments;
+};
+
+const donutLegendTypes = ["primary", "secondary", "accent", "neutral"];
+const buildDonutList = (segments = []) =>
+  segments.map((seg, idx) => ({
+    label: seg.label,
+    value: `${seg.value}%`,
+    type: donutLegendTypes[idx % donutLegendTypes.length]
+  }));
+
+const buildDashboardAiSummary = (card = {}) => {
+  const title = card.title || "This widget";
+  if (card.type === "line") {
+    const labels = card.labels || [];
+    const series = (card.series || []).map((value) => Number(value)).filter(Number.isFinite);
+    if (!series.length) return `Trendline for ${title}.`;
+    const first = series[0];
+    const last = series[series.length - 1];
+    const dir = last > first ? "upward" : last < first ? "downward" : "flat";
+    const maxVal = Math.max(...series);
+    const maxIdx = series.indexOf(maxVal);
+    const maxLabel = labels[maxIdx] || "mid-period";
+    const rangeText = labels.length ? `${labels[0]}–${labels[labels.length - 1]}` : "the period";
+    return `${title} is ${dir} across ${rangeText}, moving from ${formatCompactNumber(
+      first
+    )} to ${formatCompactNumber(last)}. Peak at ${maxLabel} (${formatCompactNumber(maxVal)}).`;
+  }
+  if (card.type === "bar") {
+    const labels = card.labels || [];
+    const series = (card.series || []).map((value) => Number(value)).filter(Number.isFinite);
+    if (!series.length) return `Category comparison for ${title}.`;
+    const maxVal = Math.max(...series);
+    const maxIdx = series.indexOf(maxVal);
+    const topLabel = labels[maxIdx] || "Top category";
+    return `${title} compares ${labels.length} categories. ${topLabel} leads at ${formatCompactNumber(maxVal)}.`;
+  }
+  if (card.type === "donut") {
+    const segments = card.segments || [];
+    if (!segments.length) return `Distribution breakdown for ${title}.`;
+    const values = segments.map((seg) => Number(seg.value) || 0);
+    const total = values.reduce((sum, val) => sum + val, 0) || 1;
+    const maxVal = Math.max(...values);
+    const maxIdx = values.indexOf(maxVal);
+    const topLabel = segments[maxIdx]?.label || "Top segment";
+    const share = Math.round((maxVal / total) * 100);
+    return `${title} is led by ${topLabel} at ${formatCompactNumber(maxVal)} (${share}% share).`;
+  }
+  if (card.type === "table") {
+    const rows = card.rows || [];
+    const columns = card.columns || [];
+    const topRow = rows[0] || [];
+    const topLabel = topRow[0] || "Top row";
+    return `${title} shows ${rows.length} rows across ${columns.length} columns. First entry: ${topLabel}.`;
+  }
+  if (card.type === "list") {
+    const items = card.items || [];
+    if (!items.length) return `Highlights for ${title}.`;
+    const first = items[0];
+    return `${title} highlights ${first.label} at ${first.value}.`;
+  }
+  return "";
+};
+
+const makeKpi = (label, value, trendText, direction = "up") => ({
+  label,
+  value,
+  trendText,
+  direction
+});
+
+const renderKpis = (kpis = []) => {
+  if (!dashboardKpis) return;
+  dashboardKpis.innerHTML = "";
+  kpis.forEach((kpi) => {
+    const el = document.createElement("article");
+    el.className = "kpi";
+    el.innerHTML = `
+      <span>${kpi.label}</span>
+      <strong>${kpi.value}</strong>
+      <p class="trend ${kpi.direction}">${kpi.trendText}</p>
+    `;
+    dashboardKpis.appendChild(el);
+  });
+};
+
+const buildLineSvg = (labels, series, options = {}) => {
+  const width = 640;
+  const height = 220;
+  const chartPad = { top: 20, right: 20, bottom: 30, left: 20 };
+  const innerW = width - chartPad.left - chartPad.right;
+  const innerH = height - chartPad.top - chartPad.bottom;
+  const values = Array.isArray(series) && series.length
+    ? series.map((v) => Number(v) || 0)
+    : [0];
+  const rawMax = Math.max(...values);
+  const rawMin = Math.min(...values);
+  const safeMax = Number.isFinite(rawMax) ? rawMax : 1;
+  const safeMin = Number.isFinite(rawMin) ? rawMin : 0;
+  const span = safeMax - safeMin || 1;
+  const yPad = span * 0.12;
+  const max = safeMax + yPad;
+  const min = safeMin - yPad;
+  const range = max - min || 1;
+  const count = Math.max(values.length, 1);
+  const scaleX = (idx) => chartPad.left + (idx / (count - 1 || 1)) * innerW;
+  const scaleY = (val) => chartPad.top + innerH - ((val - min) / range) * innerH;
+  const defaultYFormatter = (val) => {
+    const abs = Math.abs(val);
+    if (abs >= 100) return Number(val).toFixed(0);
+    if (abs >= 10) return Number(val).toFixed(1);
+    return Number(val).toFixed(2);
+  };
+  const yFormatter = options.yFormatter || defaultYFormatter;
+  const xFormatter = options.xFormatter || ((label) => `${label ?? ""}`);
+  const points = values.map((v, idx) => `${scaleX(idx)} ${scaleY(v)}`).join(" ");
+  const area =
+    `M${chartPad.left} ${chartPad.top + innerH} ` +
+    values.map((v, idx) => `L${scaleX(idx)} ${scaleY(v)}`).join(" ") +
+    ` L${chartPad.left + innerW} ${chartPad.top + innerH} Z`;
+  const gradId = `dash-line-${Math.random().toString(36).slice(2, 8)}`;
+  const lineColor = options.lineColor || "#2563eb";
+  const fillColor = options.fillColor || "#2563eb";
+
+  const target = options.targetSeries || null;
+  let targetPath = "";
+  if (Array.isArray(target) && target.length) {
+    const tvalues = target.map((v) => Number(v) || 0);
+    const tpoints = tvalues.map((v, idx) => `${scaleX(idx)} ${scaleY(v)}`).join(" ");
+    targetPath = `<polyline fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="6 6" points="${tpoints}" />`;
+  }
+
+  const tickValues = [max, min + range / 2, min];
+  const tickLabels = tickValues.map((val) => yFormatter(val));
+  const yTicks = tickValues
+    .map(
+      (val, idx) =>
+        `<g class="line-axis-tick">
+          <line class="line-axis-line" x1="${chartPad.left}" y1="${scaleY(val)}" x2="${
+          chartPad.left + innerW
+        }" y2="${scaleY(val)}" />
+          <text class="line-axis-y" x="2" y="${scaleY(val)}" dominant-baseline="middle">${
+          tickLabels[idx]
+        }</text>
+        </g>`
+    )
+    .join("");
+
+  const labelCount = labels.length;
+  const xIndices = labelCount <= 3
+    ? Array.from({ length: labelCount }, (_, i) => i)
+    : [0, Math.floor((labelCount - 1) / 2), labelCount - 1];
+  const xTicks = xIndices
+    .map(
+      (idx) =>
+        `<text class="line-axis-x" x="${scaleX(idx)}" y="${height - 6}" text-anchor="middle">${xFormatter(
+          labels[idx]
+        )}</text>`
+    )
+    .join("");
+
+  return `
+    <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-label="Line chart">
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${fillColor}" stop-opacity="0.4" />
+          <stop offset="100%" stop-color="${fillColor}" stop-opacity="0" />
+        </linearGradient>
+      </defs>
+      <g class="line-axis">
+        ${yTicks}
+        ${xTicks}
+      </g>
+      <path d="${area}" fill="url(#${gradId})" />
+      <polyline fill="none" stroke="${lineColor}" stroke-width="3" points="${points}" />
+      ${targetPath}
+    </svg>
+  `;
+};
+
+const buildBarChart = (labels = [], series = [], options = {}) => {
+  const max = Math.max(...series.map((v) => Number(v) || 0), 1);
+  const formatter =
+    options.valueFormatter ||
+    ((value) => `${value}${options.suffix ? options.suffix : ""}`);
+  return `
+    <div class="bar-chart">
+      ${labels
+        .map((label, idx) => {
+          const value = Number(series[idx]) || 0;
+          const pct = Math.round((value / max) * 100);
+          return `
+            <div class="bar" style="--value: ${pct}%">
+              <span>${label}</span>
+              <strong>${formatter(value, idx)}</strong>
+            </div>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+};
+
+const buildDonut = (segments = [], totalLabel = "", centerLabel = "discharges") => {
+  const r = 70;
+  const circumference = 2 * Math.PI * r;
+  let offset = 0;
+  const colors = ["var(--accent)", "#60a5fa", "var(--warm)", "#94a3b8"];
+  const segs = segments.map((seg, idx) => {
+    const value = Number(seg.value) || 0;
+    const pct = value / 100;
+    const dash = `${pct * circumference} ${circumference}`;
+    const style = `stroke:${colors[idx % colors.length]}; stroke-dasharray:${dash}; stroke-dashoffset:${-offset};`;
+    offset += pct * circumference;
+    return `<circle class="donut-seg" cx="100" cy="100" r="${r}" style="${style}" />`;
+  });
+
+  return `
+    <div class="donut">
+      <svg viewBox="0 0 200 200" aria-label="Donut chart">
+        <circle class="donut-base" cx="100" cy="100" r="${r}" />
+        ${segs.join("")}
+      </svg>
+      <div class="donut-center">
+        <strong>${totalLabel}</strong>
+        <span>${centerLabel}</span>
+      </div>
+    </div>
+  `;
+};
+
+const buildTable = (columns = [], rows = []) => {
+  return `
+    <div class="table">
+      <div class="table-row header">
+        ${columns.map((col) => `<span>${col}</span>`).join("")}
+      </div>
+      ${rows
+        .map(
+          (row) =>
+            `<div class="table-row">${row
+              .map((cell) => `<span>${cell}</span>`)
+              .join("")}</div>`
+        )
+        .join("")}
+    </div>
+  `;
+};
+
+const buildList = (items = []) =>
+  `<ul class="list">${items
+    .map((item) => {
+      const label = item.type
+        ? `<span><i class="dot ${item.type}"></i>${item.label}</span>`
+        : `<span>${item.label}</span>`;
+      return `<li>${label}<strong>${item.value}</strong></li>`;
+    })
+    .join("")}</ul>`;
+
+const buildCard = (card) => {
+  const el = document.createElement("div");
+  el.className = `card${card.wide ? " wide" : ""}`;
+  const headerRight = card.meta ? `<span class="pill">${card.meta}</span>` : "";
+  const legend = card.legend
+    ? `<div class="legend">${card.legend
+        .map((item) => `<span><i class="dot ${item.type}"></i>${item.label}</span>`)
+        .join("")}</div>`
+    : "";
+
+  let body = "";
+  if (card.type === "line") {
+    body = `<div class="chart">${buildLineSvg(card.labels, card.series, card.options)}</div>`;
+  } else if (card.type === "bar") {
+    body = buildBarChart(card.labels, card.series, card.options || {});
+  } else if (card.type === "donut") {
+    body = `${buildDonut(card.segments, card.totalLabel, card.centerLabel)}${buildList(card.list || [])}`;
+  } else if (card.type === "table") {
+    body = buildTable(card.columns, card.rows);
+  } else if (card.type === "list") {
+    body = buildList(card.items || []);
+  }
+
+  const footer = card.footer
+    ? `<div class="chart-footer"><div><h4>${card.footer.title}</h4><p>${card.footer.body}</p></div><button class="ghost">${card.footer.cta}</button></div>`
+    : "";
+  const aiSummary = buildDashboardAiSummary(card);
+  const aiBox = aiSummary
+    ? `<div class="card-ai"><div class="card-ai-title">AI Insight</div><p>${aiSummary}</p></div>`
+    : "";
+
+  el.innerHTML = `
+    <div class="card-header">
+      <h3>${card.title}</h3>
+      ${legend || headerRight}
+    </div>
+    ${body}
+    ${aiBox}
+    ${footer}
+  `;
+  return el;
+};
+
+const renderCards = (cards = []) => {
+  if (!dashboardGrid) return;
+  dashboardGrid.innerHTML = "";
+  cards.forEach((card) => dashboardGrid.appendChild(buildCard(card)));
+};
+
+const buildExecutiveConfig = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const netRevenue = trends.netRevenue || [];
+  const readm = trends.readmissionRate || [];
+  const los = trends.averageLosDays || [];
+  const kpis = data.kpis || {};
+  const serviceLines = data.serviceLines || [];
+  const revenueCycle = data.revenueCycle || {};
+  const facilities = data.facilities || [];
+
+  const kpiItems = [
+    makeKpi(
+      "Net Patient Revenue",
+      formatCurrency(getLatest(netRevenue) * 1_000_000),
+      `${getDeltaPct(netRevenue).toFixed(1)}% vs last month`,
+      getDeltaPct(netRevenue) >= 0 ? "up" : "down"
+    ),
+    makeKpi(
+      "Operating Margin",
+      `${kpis.operatingMargin ?? 0}%`,
+      `${(kpis.operatingMargin ?? 0) > 4 ? "+" : ""}${(kpis.operatingMargin ?? 0) - 4.5}% vs target`,
+      (kpis.operatingMargin ?? 0) >= 4.5 ? "up" : "down"
+    ),
+    makeKpi(
+      "Average LOS",
+      `${getLatest(los).toFixed(1)} days`,
+      `${getDeltaPct(los).toFixed(1)}% vs last month`,
+      getDeltaPct(los) <= 0 ? "up" : "down"
+    ),
+    makeKpi(
+      "Readmission Rate",
+      `${getLatest(readm).toFixed(1)}%`,
+      `${getDeltaPct(readm).toFixed(1)}% vs last month`,
+      getDeltaPct(readm) <= 0 ? "up" : "down"
+    )
+  ];
+
+  const serviceTotal = serviceLines.reduce((sum, s) => sum + (s.discharges || 0), 0);
+  const topSegments = serviceLines.slice(0, 3).map((s) => ({
+    label: s.service,
+    value: Math.round(((s.discharges || 0) / (serviceTotal || 1)) * 100)
+  }));
+  const other = 100 - topSegments.reduce((sum, seg) => sum + seg.value, 0);
+  const segments = [...topSegments, { label: "Other", value: Math.max(other, 0) }];
+  const readmissionSegments = buildPercentSegments(
+    facilities.map((f) => f.name),
+    facilities.map((f) => f.readmissionRate ?? 0)
+  );
+
+  return {
+    kpis: kpiItems,
+    cards: [
+      {
+        type: "line",
+        title: "Net Revenue Trend",
+        wide: true,
+        labels: months,
+        series: netRevenue,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
+        legend: [{ type: "primary", label: "Net revenue" }],
+        footer: {
+          title: "Clinical Improvements",
+          body: "Reduced sepsis response time by 18% and improved discharge planning compliance.",
+          cta: "View details"
+        }
+      },
+      {
+        type: "donut",
+        title: "Service Line Mix",
+        meta: "30 days",
+        segments,
+        totalLabel: serviceTotal.toLocaleString(),
+        list: buildDonutList(segments)
+      },
+      {
+        type: "bar",
+        title: "Revenue Cycle",
+        meta: "Weekly",
+        labels: ["Claims Clean", "Days in AR", "First Pass"],
+        series: [revenueCycle.claimsCleanRate ?? 0, revenueCycle.daysInAr ?? 0, revenueCycle.firstPassYield ?? 0],
+        options: {
+          valueFormatter: (value, idx) => (idx === 1 ? `${value}` : `${value}%`)
+        }
+      },
+      {
+        type: "table",
+        title: "Facility Benchmarking",
+        meta: "Top 5 opportunities",
+        wide: true,
+        columns: ["Facility", "Capacity", "Quality Score", "Margin"],
+        rows: facilities.map((f) => [
+          f.name,
+          `${f.capacity}%`,
+          f.qualityScore,
+          `${f.margin > 0 ? "+" : ""}${f.margin}%`
+        ])
+      },
+      {
+        type: "donut",
+        title: "Readmission Mix",
+        meta: "Facility share",
+        segments: readmissionSegments,
+        totalLabel: `${getLatest(readm).toFixed(1)}%`,
+        centerLabel: "readmit rate",
+        list: buildDonutList(readmissionSegments)
+      },
+      {
+        type: "line",
+        title: "Readmission Trend",
+        meta: "Monthly",
+        labels: months,
+        series: readm,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    ]
+  };
+};
+
+const buildRevenueConfig = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const netRevenue = trends.netRevenue || [];
+  const revenueCycle = data.revenueCycle || {};
+  const payerMix = data.payerMix || [];
+  const facilities = data.facilities || [];
+
+  const denialMixSegments = buildPercentSegments(
+    ["Clean", "Denied", "Other"],
+    [
+      revenueCycle.claimsCleanRate ?? 0,
+      revenueCycle.denialRate ?? 0,
+      Math.max(100 - (revenueCycle.claimsCleanRate ?? 0) - (revenueCycle.denialRate ?? 0), 0)
+    ]
+  );
+  const arBase = revenueCycle.daysInAr ?? 0;
+  const arTrend = months.map((_, idx) => Number((arBase + (idx - 2) * 0.8).toFixed(1)));
+
+  return {
+    kpis: [
+      makeKpi("Claims Clean", `${revenueCycle.claimsCleanRate ?? 0}%`, "vs last month", "up"),
+      makeKpi("Days in AR", `${revenueCycle.daysInAr ?? 0}`, "vs target", "down"),
+      makeKpi("First Pass Yield", `${revenueCycle.firstPassYield ?? 0}%`, "vs last month", "up"),
+      makeKpi("Denial Rate", `${revenueCycle.denialRate ?? 0}%`, "vs last month", "down")
+    ],
+    cards: [
+      {
+        type: "line",
+        title: "Net Revenue Trend",
+        wide: true,
+        labels: months,
+        series: netRevenue,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      },
+      {
+        type: "bar",
+        title: "Revenue Cycle KPIs",
+        meta: "Monthly",
+        labels: ["Claims Clean", "Days in AR", "First Pass", "Denial Rate"],
+        series: [
+          revenueCycle.claimsCleanRate ?? 0,
+          revenueCycle.daysInAr ?? 0,
+          revenueCycle.firstPassYield ?? 0,
+          revenueCycle.denialRate ?? 0
+        ],
+        options: {
+          valueFormatter: (value, idx) => (idx === 1 ? `${value}` : `${value}%`)
+        }
+      },
+      {
+        type: "bar",
+        title: "Payer Mix",
+        meta: "Current",
+        labels: payerMix.map((p) => p.payer),
+        series: payerMix.map((p) => p.share),
+        options: { suffix: "%" }
+      },
+      {
+        type: "table",
+        title: "Facility AR Exposure",
+        meta: "Top locations",
+        wide: true,
+        columns: ["Facility", "Capacity", "Readmission", "Margin"],
+        rows: facilities.map((f) => [
+          f.name,
+          `${f.capacity}%`,
+          `${f.readmissionRate}%`,
+          `${f.margin > 0 ? "+" : ""}${f.margin}%`
+        ])
+      },
+      {
+        type: "donut",
+        title: "Claim Outcome Mix",
+        meta: "Current",
+        segments: denialMixSegments,
+        totalLabel: `${revenueCycle.claimsCleanRate ?? 0}%`,
+        centerLabel: "clean rate",
+        list: buildDonutList(denialMixSegments)
+      },
+      {
+        type: "line",
+        title: "Days in AR Trend",
+        meta: "Monthly",
+        labels: months,
+        series: arTrend,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    ]
+  };
+};
+
+const buildOperationsConfig = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const los = trends.averageLosDays || [];
+  const operations = data.operations || {};
+  const facilities = data.facilities || [];
+  const careGaps = data.careGaps || [];
+
+  const capacitySegments = buildPercentSegments(
+    facilities.map((f) => f.name),
+    facilities.map((f) => f.capacity ?? 0)
+  );
+  const avgCapacity =
+    facilities.reduce((sum, f) => sum + (f.capacity ?? 0), 0) / Math.max(facilities.length, 1);
+  const edBase = operations.edWaitTimeMinutes ?? 0;
+  const edTrend = months.map((_, idx) => Number((edBase + (idx - 2) * 1.4).toFixed(1)));
+
+  return {
+    kpis: [
+      makeKpi("ED Wait", `${operations.edWaitTimeMinutes ?? 0} min`, "vs last month", "down"),
+      makeKpi("Bed Turnover", `${operations.bedTurnoverHours ?? 0} hrs`, "vs last month", "up"),
+      makeKpi("Staffing Var", `${operations.staffingVariancePct ?? 0}%`, "vs target", "down"),
+      makeKpi("Overtime", `${operations.overtimeHours ?? 0}`, "hrs", "down")
+    ],
+    cards: [
+      {
+        type: "line",
+        title: "Throughput Trend (LOS)",
+        wide: true,
+        labels: months,
+        series: los,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      },
+      {
+        type: "bar",
+        title: "Operations Snapshot",
+        meta: "Weekly",
+        labels: ["ED Wait", "Bed Turnover", "Staffing Var", "Overtime"],
+        series: [
+          operations.edWaitTimeMinutes ?? 0,
+          operations.bedTurnoverHours ?? 0,
+          Math.abs(operations.staffingVariancePct ?? 0),
+          operations.overtimeHours ?? 0
+        ],
+        options: {
+          valueFormatter: (value, idx) => (idx === 2 ? `${value}%` : `${value}`)
+        }
+      },
+      {
+        type: "list",
+        title: "Care Gaps",
+        meta: "At-risk",
+        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
+      },
+      {
+        type: "table",
+        title: "Facility Capacity",
+        meta: "Current",
+        wide: true,
+        columns: ["Facility", "Capacity", "Quality Score"],
+        rows: facilities.map((f) => [f.name, `${f.capacity}%`, f.qualityScore])
+      },
+      {
+        type: "donut",
+        title: "Capacity Mix",
+        meta: "Facility share",
+        segments: capacitySegments,
+        totalLabel: `${Math.round(avgCapacity)}%`,
+        centerLabel: "avg capacity",
+        list: buildDonutList(capacitySegments)
+      },
+      {
+        type: "line",
+        title: "ED Wait Trend",
+        meta: "Monthly",
+        labels: months,
+        series: edTrend,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    ]
+  };
+};
+
+const buildQualityConfig = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const readm = trends.readmissionRate || [];
+  const quality = data.quality || [];
+  const facilities = data.facilities || [];
+  const careGaps = data.careGaps || [];
+
+  const findMetric = (key) =>
+    quality.find((q) => q.metric.toLowerCase().includes(key)) || { value: 0, target: 0 };
+
+  const statusSegments = buildPercentSegments(
+    ["At/Above Target", "Below Target"],
+    [
+      quality.filter((q) => (q.value ?? 0) >= (q.target ?? 0)).length,
+      quality.filter((q) => (q.value ?? 0) < (q.target ?? 0)).length
+    ]
+  );
+  const sepsisBase = findMetric("sepsis").value ?? 0;
+  const sepsisTrend = months.map((_, idx) => Number((sepsisBase - 1.2 + idx * 0.4).toFixed(1)));
+
+  return {
+    kpis: [
+      makeKpi("Readmission", `${getLatest(readm).toFixed(1)}%`, "vs last month", "down"),
+      makeKpi("Sepsis Response", `${findMetric("sepsis").value}%`, "vs target", "down"),
+      makeKpi("Discharge Plan", `${findMetric("discharge").value}%`, "vs target", "down"),
+      makeKpi("Falls / 1k", `${findMetric("falls").value}`, "vs target", "down")
+    ],
+    cards: [
+      {
+        type: "line",
+        title: "Readmission Trend",
+        wide: true,
+        labels: months,
+        series: readm,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      },
+      {
+        type: "table",
+        title: "Quality Metrics",
+        meta: "Current",
+        columns: ["Metric", "Value", "Target"],
+        rows: quality.map((q) => [q.metric, `${q.value}%`, `${q.target}%`])
+      },
+      {
+        type: "list",
+        title: "Care Gaps",
+        meta: "Members",
+        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
+      },
+      {
+        type: "bar",
+        title: "Facility Quality Scores",
+        meta: "Snapshot",
+        wide: true,
+        labels: facilities.map((f) => f.name),
+        series: facilities.map((f) => f.qualityScore ?? 0)
+      },
+      {
+        type: "donut",
+        title: "Metric Status Mix",
+        meta: "Target attainment",
+        segments: statusSegments,
+        totalLabel: `${statusSegments[0]?.value ?? 0}%`,
+        centerLabel: "at/above",
+        list: buildDonutList(statusSegments)
+      },
+      {
+        type: "line",
+        title: "Sepsis Response Trend",
+        meta: "Monthly",
+        labels: months,
+        series: sepsisTrend,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    ]
+  };
+};
+
+const buildPopulationConfig = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const cmi = trends.caseMixIndex || [];
+  const readm = trends.readmissionRate || [];
+  const payerMix = data.payerMix || [];
+  const careGaps = data.careGaps || [];
+  const serviceLines = data.serviceLines || [];
+  const kpis = data.kpis || {};
+
+  const careGapTotal = careGaps.reduce((sum, g) => sum + (g.members || 0), 0);
+  const careGapSegments = buildPercentSegments(
+    careGaps.map((g) => g.gap),
+    careGaps.map((g) => g.members || 0)
+  );
+
+  return {
+    kpis: [
+      makeKpi("Patient Satisfaction", `${kpis.patientSatisfaction ?? 0} / 5`, "vs last survey", "up"),
+      makeKpi("Care Gaps", `${careGapTotal}`, "members", "down"),
+      makeKpi("Case Mix Index", `${getLatest(cmi).toFixed(2)}`, "vs last month", "up"),
+      makeKpi("Readmission", `${kpis.readmissionRate ?? 0}%`, "vs last month", "down")
+    ],
+    cards: [
+      {
+        type: "bar",
+        title: "Care Gaps by Segment",
+        wide: true,
+        labels: careGaps.map((g) => g.gap),
+        series: careGaps.map((g) => g.members)
+      },
+      {
+        type: "line",
+        title: "Case Mix Index Trend",
+        meta: "Monthly",
+        labels: months,
+        series: cmi,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      },
+      {
+        type: "bar",
+        title: "Payer Mix",
+        meta: "Current",
+        labels: payerMix.map((p) => p.payer),
+        series: payerMix.map((p) => p.share),
+        options: { suffix: "%" }
+      },
+      {
+        type: "table",
+        title: "Service Line Performance",
+        meta: "Discharges",
+        wide: true,
+        columns: ["Service", "Discharges", "Margin"],
+        rows: serviceLines.map((s) => [s.service, s.discharges, `${s.margin}%`])
+      },
+      {
+        type: "donut",
+        title: "Care Gap Mix",
+        meta: "Member share",
+        segments: careGapSegments,
+        totalLabel: `${careGapTotal}`,
+        centerLabel: "members",
+        list: buildDonutList(careGapSegments)
+      },
+      {
+        type: "line",
+        title: "Readmission Trend",
+        meta: "Monthly",
+        labels: months,
+        series: readm,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    ]
+  };
+};
+
+const buildDashboardConfig = (modeKey, data) => {
+  switch (modeKey) {
+    case "revenue":
+      return buildRevenueConfig(data);
+    case "operations":
+      return buildOperationsConfig(data);
+    case "quality":
+      return buildQualityConfig(data);
+    case "population":
+      return buildPopulationConfig(data);
+    default:
+      return buildExecutiveConfig(data);
+  }
+};
+
+const renderDashboard = (modeKey, options = {}) => {
+  if (!dataStore) return;
+  const config = buildDashboardConfig(modeKey, dataStore);
+  currentDashboardConfig = config;
+  renderKpis(config.kpis);
+  renderCards(config.cards);
+  revealDashboardBlocks();
+  currentDashboardMode = modeKey;
+};
+
+const toggleCustomQuery = (isVisible) => {
+  if (!customQueryForm) return;
+  customQueryForm.hidden = !isVisible;
+  if (isVisible && customQueryInput) {
+    customQueryInput.focus();
+    customQueryInput.select();
+  }
+};
+
+const buildNewWidgetCard = () => {
+  customWidgetCount += 1;
+  return {
+    type: "list",
+    title: `Custom Widget ${customWidgetCount}`,
+    meta: "New",
+    items: [
+      { label: "Status", value: "Draft" },
+      { label: "Data", value: preferences.dataKey },
+      { label: "Viz", value: preferences.vizType }
+    ]
+  };
+};
+
+const addCustomWidget = () => {
+  if (!dataStore) return;
+  const base =
+    currentDashboardConfig || buildDashboardConfig(currentDashboardMode, dataStore);
+  base.cards = Array.isArray(base.cards) ? base.cards : [];
+  base.cards.push(buildNewWidgetCard());
+  currentDashboardConfig = base;
+  renderCards(base.cards);
+  revealDashboardBlocks();
+};
+
+const getWidgetTemplates = () => {
+  if (!dataStore) return [];
+  const months = dataStore?.trends?.months || [];
+  const netRevenue = dataStore?.trends?.netRevenue || [];
+  const readm = dataStore?.trends?.readmissionRate || [];
+  const payer = dataStore?.payerMix || [];
+  const facilities = dataStore?.facilities || [];
+  const serviceLines = dataStore?.serviceLines || [];
+  const careGaps = dataStore?.careGaps || [];
+
+  const serviceTotal = serviceLines.reduce((sum, s) => sum + (s.discharges || 0), 0);
+  const topSegments = serviceLines.slice(0, 3).map((s) => ({
+    label: s.service,
+    value: Math.round(((s.discharges || 0) / (serviceTotal || 1)) * 100)
+  }));
+  const other = 100 - topSegments.reduce((sum, seg) => sum + seg.value, 0);
+  const segments = [...topSegments, { label: "Other", value: Math.max(other, 0) }];
+
+  return [
+    {
+      id: "net-revenue",
+      label: "Net Revenue Trend",
+      card: {
+        type: "line",
+        title: "Net Revenue Trend",
+        labels: months,
+        series: netRevenue,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    },
+    {
+      id: "readmission",
+      label: "Readmission Rate Trend",
+      card: {
+        type: "line",
+        title: "Readmission Rate Trend",
+        labels: months,
+        series: readm,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    },
+    {
+      id: "payer-mix",
+      label: "Payer Mix",
+      card: {
+        type: "bar",
+        title: "Payer Mix",
+        labels: payer.map((p) => p.payer),
+        series: payer.map((p) => p.share),
+        options: { suffix: "%" }
+      }
+    },
+    {
+      id: "service-line",
+      label: "Service Line Mix",
+      card: {
+        type: "donut",
+        title: "Service Line Mix",
+        segments,
+        totalLabel: serviceTotal.toLocaleString(),
+        list: buildDonutList(segments)
+      }
+    },
+    {
+      id: "facility-benchmark",
+      label: "Facility Benchmarking",
+      card: {
+        type: "table",
+        title: "Facility Benchmarking",
+        columns: ["Facility", "Capacity", "Quality Score", "Margin"],
+        rows: facilities.slice(0, 3).map((f) => [
+          f.name,
+          `${f.capacity}%`,
+          f.qualityScore,
+          `${f.margin > 0 ? "+" : ""}${f.margin}%`
+        ])
+      }
+    },
+    {
+      id: "care-gaps",
+      label: "Care Gaps",
+      card: {
+        type: "list",
+        title: "Care Gaps",
+        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
+      }
+    }
+  ];
+};
+
+const cloneCard = (card) => {
+  if (typeof structuredClone === "function") {
+    try {
+      return structuredClone(card);
+    } catch (error) {
+      return JSON.parse(JSON.stringify(card));
+    }
+  }
+  return JSON.parse(JSON.stringify(card));
+};
+
+const addWidgetFromTemplate = (card) => {
+  if (!dataStore) return;
+  const base =
+    currentDashboardConfig || buildDashboardConfig(currentDashboardMode, dataStore);
+  base.cards = Array.isArray(base.cards) ? base.cards : [];
+  base.cards.push(cloneCard(card));
+  currentDashboardConfig = base;
+  renderCards(base.cards);
+  revealDashboardBlocks();
+};
+
+const closeWidgetPicker = () => {
+  if (!widgetPicker) return;
+  widgetPicker.hidden = true;
+};
+
+const openWidgetPicker = async () => {
+  if (!widgetPicker || !widgetPickerGrid) return;
+  if (!dataStore) await loadData();
+  widgetPickerGrid.innerHTML = "";
+  getWidgetTemplates().forEach((template) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.className = "widget-option";
+    const preview = buildCard(template.card);
+    preview.classList.add("widget-preview-card");
+    const label = document.createElement("div");
+    label.className = "widget-option-label";
+    label.textContent = template.label;
+    option.appendChild(preview);
+    option.appendChild(label);
+    option.addEventListener("click", () => {
+      addWidgetFromTemplate(template.card);
+      closeWidgetPicker();
+    });
+    widgetPickerGrid.appendChild(option);
+  });
+  widgetPicker.hidden = false;
+};
+
+const resolveModeFromQuery = (query = "") => {
+  const text = query.toLowerCase();
+  if (text.includes("revenue") || text.includes("claims") || text.includes("ar")) return "revenue";
+  if (text.includes("operations") || text.includes("throughput") || text.includes("staffing"))
+    return "operations";
+  if (text.includes("quality") || text.includes("safety") || text.includes("readmission"))
+    return "quality";
+  if (text.includes("population") || text.includes("care gap") || text.includes("payer"))
+    return "population";
+  return null;
+};
+
+const buildCustomCardFromQuery = (query = "") => {
+  const text = query.toLowerCase();
+  const data = dataStore || {};
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  if (text.includes("payer")) {
+    const payer = data.payerMix || [];
+    return {
+      index: 1,
+      card: {
+        type: "bar",
+        title: "Payer Mix",
+        meta: "Current",
+        labels: payer.map((p) => p.payer),
+        series: payer.map((p) => p.share)
+      }
+    };
+  }
+  if (text.includes("readmission")) {
+    return {
+      index: 0,
+      card: {
+        type: "line",
+        title: "Readmission Rate Trend",
+        wide: true,
+        labels: months,
+        series: trends.readmissionRate || [],
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    };
+  }
+  if (text.includes("los")) {
+    return {
+      index: 0,
+      card: {
+        type: "line",
+        title: "Average LOS Trend",
+        wide: true,
+        labels: months,
+        series: trends.averageLosDays || [],
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      }
+    };
+  }
+  if (text.includes("revenue cycle") || text.includes("claims")) {
+    const rev = data.revenueCycle || {};
+    return {
+      index: 2,
+      card: {
+        type: "bar",
+        title: "Revenue Cycle KPIs",
+        meta: "Weekly",
+        labels: ["Claims Clean", "Days in AR", "First Pass", "Denial Rate"],
+        series: [rev.claimsCleanRate ?? 0, rev.daysInAr ?? 0, rev.firstPassYield ?? 0, rev.denialRate ?? 0],
+        options: {
+          valueFormatter: (value, idx) => (idx === 1 ? `${value}` : `${value}%`)
+        }
+      }
+    };
+  }
+  if (text.includes("facility") || text.includes("benchmark")) {
+    const facilities = data.facilities || [];
+    return {
+      index: 3,
+      card: {
+        type: "table",
+        title: "Facility Benchmarking",
+        meta: "Current",
+        wide: true,
+        columns: ["Facility", "Capacity", "Quality Score", "Margin"],
+        rows: facilities.map((f) => [
+          f.name,
+          `${f.capacity}%`,
+          f.qualityScore,
+          `${f.margin > 0 ? "+" : ""}${f.margin}%`
+        ])
+      }
+    };
+  }
+  if (text.includes("care gap")) {
+    const careGaps = data.careGaps || [];
+    return {
+      index: 2,
+      card: {
+        type: "list",
+        title: "Care Gaps",
+        meta: "Members",
+        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
+      }
+    };
+  }
+  if (text.includes("service line")) {
+    const serviceLines = data.serviceLines || [];
+    const total = serviceLines.reduce((sum, s) => sum + (s.discharges || 0), 0);
+    const segments = serviceLines.slice(0, 3).map((s) => ({
+      label: s.service,
+      value: Math.round(((s.discharges || 0) / (total || 1)) * 100)
+    }));
+    return {
+      index: 1,
+      card: {
+        type: "donut",
+        title: "Service Line Mix",
+        meta: "30 days",
+        segments,
+        totalLabel: total.toLocaleString(),
+        list: buildDonutList(segments)
+      }
+    };
+  }
+  return null;
+};
+
+const applyCustomRequest = (query) => {
+  if (!query) return;
+  const modeMatch = resolveModeFromQuery(query);
+  if (modeMatch) {
+    setActiveModeButton(modeMatch);
+    renderDashboard(modeMatch);
+    toggleCustomQuery(false);
+    return;
+  }
+
+  const base = currentDashboardConfig || buildExecutiveConfig(dataStore);
+  const custom = buildCustomCardFromQuery(query);
+  if (custom && base.cards[custom.index]) {
+    base.cards[custom.index] = custom.card;
+    currentDashboardConfig = base;
+  }
+  renderCards(base.cards);
+  revealDashboardBlocks();
+  currentDashboardMode = "custom";
+};
+
+const clearReportTimers = () => {
+  reportTimers.forEach((timer) => clearTimeout(timer));
+  reportTimers = [];
+};
+
+const closeReportOverlay = () => {
+  if (!reportOverlay) return;
+  reportOverlay.hidden = true;
+  clearReportTimers();
+};
+
+const openReportOverlay = (title = "Report") => {
+  if (!reportOverlay) return;
+  reportOverlay.hidden = false;
+  if (reportOverlayTitle) reportOverlayTitle.textContent = title;
+  if (reportAiMessages) reportAiMessages.innerHTML = "";
+  if (reportAiStatus) reportAiStatus.textContent = "Thinking…";
+
+  const steps = [
+    {
+      key: "s1",
+      message:
+        "This frames the core problem: the gap between health potential and daily behavior."
+    },
+    {
+      key: "s2",
+      message:
+        "The report stresses that behavior change needs both motivation and tools, not just awareness campaigns."
+    },
+    {
+      key: "s3",
+      message:
+        "Rising chronic disease costs make prevention and lifestyle interventions higher-leverage."
+    },
+    {
+      key: "s4",
+      message:
+        "Accountability and transparency are positioned as prerequisites for system-level trust."
+    },
+    {
+      key: "s5",
+      message:
+        "Aligning incentives with consumer behavior is highlighted as the path to sustained outcomes."
+    }
+  ];
+
+  reportTimers.push(
+    setTimeout(() => {
+      if (reportAiStatus) reportAiStatus.textContent = "Reviewing…";
+    }, 600)
+  );
+
+  steps.forEach((step, idx) => {
+    reportTimers.push(
+      setTimeout(() => {
+        const target = document.querySelector(`[data-report-sentence="${step.key}"]`);
+        document.querySelectorAll(".report-sentence").forEach((el) => el.classList.remove("highlight"));
+        if (target) target.classList.add("highlight");
+        if (reportAiMessages) {
+          const msg = document.createElement("div");
+          msg.className = "report-ai-message";
+          msg.textContent = step.message;
+          reportAiMessages.appendChild(msg);
+          reportAiMessages.scrollTop = reportAiMessages.scrollHeight;
+        }
+        if (idx === steps.length - 1 && reportAiStatus) {
+          reportAiStatus.textContent = "Summary ready";
+        }
+      }, 1400 + idx * 1400)
+    );
+  });
+};
+
+const updateReportGeneratorSummary = () => {
+  if (reportGeneratorSelected) {
+    reportGeneratorSelected.textContent = selectedReportType
+      ? `Selected: ${selectedReportType}`
+      : "Select a report type to continue.";
+  }
+
+  if (reportGeneratorChips) {
+    reportGeneratorChips.innerHTML = "";
+    const dataPacks = Array.from(selectedReportData);
+    if (dataPacks.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "report-generator-chip muted";
+      empty.textContent = "No data packs selected";
+      reportGeneratorChips.appendChild(empty);
+    } else {
+      dataPacks.forEach((pack) => {
+        const chip = document.createElement("span");
+        chip.className = "report-generator-chip";
+        chip.textContent = pack;
+        reportGeneratorChips.appendChild(chip);
+      });
+    }
+  }
+
+  if (reportGeneratorSubmit) {
+    reportGeneratorSubmit.disabled = !selectedReportType;
+  }
+};
+
+const resetReportGenerator = () => {
+  selectedReportType = null;
+  selectedReportData = new Set();
+  document.querySelectorAll("[data-report-type], [data-report-data]").forEach((card) => {
+    card.classList.remove("selected");
+  });
+  updateReportGeneratorSummary();
+};
+
+const openReportGenerator = () => {
+  if (!reportGenerator) return;
+  reportGenerator.hidden = false;
+  resetReportGenerator();
+};
+
+const closeReportGenerator = () => {
+  if (!reportGenerator) return;
+  reportGenerator.hidden = true;
+};
+
+const addRecentReport = (title) => {
+  const reportsList = document.querySelector(".reports-list");
+  if (!reportsList) return;
+
+  const now = new Date();
+  const dateLabel = new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric"
+  }).format(now);
+
+  const entry = document.createElement("div");
+  entry.className = "reports-file";
+  entry.innerHTML = `
+    <span class="reports-file-icon pdf" aria-hidden="true">PDF</span>
+    <div class="reports-file-content">
+      <div class="reports-file-name">${title}</div>
+      <div class="reports-file-meta">PDF · ${dateLabel} · 1.6 MB</div>
+    </div>
+    <div class="reports-file-actions">
+      <button class="reports-file-more" type="button" aria-label="More options">⋯</button>
+    </div>
+  `;
+
+  entry.addEventListener("click", () => openReportOverlay(title));
+
+  const anchor = reportsList.querySelector(".reports-file");
+  if (anchor) {
+    reportsList.insertBefore(entry, anchor);
+  } else {
+    reportsList.appendChild(entry);
+  }
+
+  const countEl = document.querySelector(".dock-count");
+  if (countEl) {
+    const total = document.querySelectorAll(".reports-file").length;
+    countEl.textContent = String(total);
+    countEl.setAttribute("aria-label", `${total} reports`);
+  }
+};
+
+const setActiveModeButton = (modeKey) => {
+  modeButtons.forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.dashboardMode === modeKey);
+  });
+};
+
+const addMessage = (text, role) => {
+  if (visualsOnly) return;
+  const message = document.createElement("div");
+  message.className = `message ${role}`;
+  message.textContent = text;
+  aiBody.appendChild(message);
+  aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+const buildSuggestions = (message = "") => {
+  const text = message.toLowerCase();
+  const fallback = [
+    "Show key drivers behind this change",
+    "Compare to the previous quarter",
+    "Highlight any outliers or risks"
+  ];
+
+  if (text.includes("revenue") || text.includes("margin")) {
+    return [
+      "Break revenue down by facility",
+      "Compare net revenue vs operating margin",
+      "Show month-over-month change"
+    ];
+  }
+  if (text.includes("payer") || text.includes("mix")) {
+    return [
+      "Show payer mix by facility",
+      "Highlight Medicaid share changes",
+      "Compare payer mix to last quarter"
+    ];
+  }
+  if (text.includes("readmission") || text.includes("quality") || text.includes("safety")) {
+    return [
+      "Compare readmissions by facility",
+      "Overlay LOS vs readmission trend",
+      "List top quality risks this month"
+    ];
+  }
+  if (text.includes("operations") || text.includes("throughput") || text.includes("staffing")) {
+    return [
+      "Show ED wait vs staffing variance",
+      "Compare bed turnover by facility",
+      "Highlight operational bottlenecks"
+    ];
+  }
+  if (text.includes("care gap") || text.includes("population")) {
+    return [
+      "Break care gaps by segment",
+      "Show top 3 gaps trending up",
+      "Compare care gaps to last month"
+    ];
+  }
+  if (text.includes("facility") || text.includes("benchmark")) {
+    return [
+      "Rank facilities by margin",
+      "Add quality score trend by site",
+      "Flag sites below target thresholds"
+    ];
+  }
+  return fallback;
+};
+
+const renderSuggestions = (suggestions = []) => {
+  if (visualsOnly || !aiBody) return;
+  const wrapper = document.createElement("div");
+  wrapper.className = "message ai suggestion-block";
+  wrapper.innerHTML = `
+    <div class="suggestion-text">Want to develop this further?</div>
+    <div class="suggestion-pills">
+      ${suggestions
+        .slice(0, 3)
+        .map(
+          (suggestion) =>
+            `<button class="suggestion-pill" type="button" data-suggestion="${suggestion.replace(
+              /"/g,
+              "&quot;"
+            )}">${suggestion}</button>`
+        )
+        .join("")}
+    </div>
+  `;
+  aiBody.appendChild(wrapper);
+  aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+const setMode = (mode) => {
+  const isChat = mode === "chat";
+  const isHome = mode === "home";
+  const isChatKit = mode === "chatkit";
+  aiPanel.dataset.mode = mode;
+  aiChat.hidden = !isChat;
+  aiHome.hidden = !isHome;
+  if (aiChatKit) aiChatKit.hidden = !isChatKit;
+  if (isChat) setTimeout(() => aiChatMessage.focus(), 0);
+  if (isHome) setTimeout(() => aiMessage.focus(), 0);
+};
+
+const togglePanel = (open) => {
+  aiPanel.classList.toggle("open", open);
+  aiPanel.setAttribute("aria-hidden", String(!open));
+  document.body.classList.toggle("ai-open", open);
+  if (actionDock) actionDock.style.display = open ? "none" : "inline-flex";
+  if (open) {
+    const hasHistory = aiBody.children.length > 0;
+    setMode(hasHistory ? "chat" : "home");
+    initChatKit();
+  }
+};
+
+aiFab.addEventListener("click", () => togglePanel(true));
+aiClose.addEventListener("click", () => togglePanel(false));
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") togglePanel(false);
+});
+
+if (window.lucide && window.lucide.createIcons) {
+  window.lucide.createIcons();
+} else {
+  window.addEventListener("load", () => {
+    if (window.lucide && window.lucide.createIcons) {
+      window.lucide.createIcons();
+    }
+  });
+}
+
+if (notifyToggle && notifyPopover) {
+  const closeNotify = () => {
+    notifyPopover.hidden = true;
+    notifyToggle.setAttribute("aria-expanded", "false");
+  };
+
+  notifyToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const nextOpen = notifyPopover.hidden;
+    notifyPopover.hidden = !nextOpen;
+    notifyToggle.setAttribute("aria-expanded", String(nextOpen));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!notifyPopover.hidden && !notifyPopover.contains(event.target) && event.target !== notifyToggle) {
+      closeNotify();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeNotify();
+  });
+}
+
+if (reportsToggle && reportsPopover) {
+  const closeReports = () => {
+    reportsPopover.hidden = true;
+    reportsToggle.setAttribute("aria-expanded", "false");
+  };
+
+  const closeReportsBtn = reportsPopover.querySelector(".reports-close");
+  closeReportsBtn?.addEventListener("click", () => closeReports());
+
+  reportsToggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const nextOpen = reportsPopover.hidden;
+    reportsPopover.hidden = !nextOpen;
+    reportsToggle.setAttribute("aria-expanded", String(nextOpen));
+  });
+
+  document.addEventListener("click", (event) => {
+    if (!reportsPopover.hidden && !reportsPopover.contains(event.target) && event.target !== reportsToggle) {
+      closeReports();
+    }
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeReports();
+  });
+}
+
+if (reportGeneratorOpen) {
+  reportGeneratorOpen.addEventListener("click", () => {
+    if (reportsPopover && reportsToggle) {
+      reportsPopover.hidden = true;
+      reportsToggle.setAttribute("aria-expanded", "false");
+    }
+    openReportGenerator();
+  });
+}
+
+document.querySelectorAll("[data-report-generator-close]").forEach((btn) => {
+  btn.addEventListener("click", closeReportGenerator);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && reportGenerator && !reportGenerator.hidden) {
+    closeReportGenerator();
+  }
+});
+
+const reportTypeCards = document.querySelectorAll("[data-report-type]");
+const reportDataCards = document.querySelectorAll("[data-report-data]");
+
+reportTypeCards.forEach((card) => {
+  card.addEventListener("click", () => {
+    const next = card.dataset.reportType || null;
+    reportTypeCards.forEach((el) => el.classList.remove("selected"));
+    card.classList.add("selected");
+    selectedReportType = next;
+    updateReportGeneratorSummary();
+  });
+});
+
+reportDataCards.forEach((card) => {
+  card.addEventListener("click", () => {
+    const key = card.dataset.reportData || "";
+    if (!key) return;
+    if (selectedReportData.has(key)) {
+      selectedReportData.delete(key);
+      card.classList.remove("selected");
+    } else {
+      selectedReportData.add(key);
+      card.classList.add("selected");
+    }
+    updateReportGeneratorSummary();
+  });
+});
+
+reportGeneratorSubmit?.addEventListener("click", () => {
+  if (!selectedReportType) return;
+  const dataPacks = Array.from(selectedReportData);
+  const params = new URLSearchParams();
+  params.set("type", selectedReportType);
+  if (dataPacks.length) params.set("data", dataPacks.join(","));
+  const url = `report.html?${params.toString()}`;
+  closeReportGenerator();
+  addRecentReport(selectedReportType);
+  window.open(url, "_blank", "noopener");
+});
+
+setupSuggestions(aiMessage, aiSuggestHome);
+setupSuggestions(aiChatMessage, aiSuggestChat);
+
+// Ensure a predictable initial state.
+setMode("home");
+loadData().then(() => {
+  updateNotifyPanel();
+  renderDashboard("executive");
+  buildSuggestionIndex(dataStore);
+});
+
+const syncSelects = () => {
+  if (preferences.vizType === "kpi") preferences.vizType = "table";
+  if (dataSelect) dataSelect.value = preferences.dataKey;
+  if (chatDataSelect) chatDataSelect.value = preferences.dataKey;
+  if (vizSelect) vizSelect.value = preferences.vizType;
+  if (chatVizSelect) chatVizSelect.value = preferences.vizType;
+};
+
+const revealDashboardBlocks = () => {
+  const blocks = document.querySelectorAll(
+    ".content .topbar, .content .section-header, .content .kpi, .content .card"
+  );
+  blocks.forEach((el, idx) => {
+    el.classList.add("fade-in");
+    el.style.animationDelay = `${idx * 60}ms`;
+  });
+};
+
+const handleSelectChange = (event) => {
+  const target = event.target;
+  if (!target) return;
+
+  if (target === dataSelect || target === chatDataSelect) {
+    preferences.dataKey = target.value;
+  }
+
+  if (target === vizSelect || target === chatVizSelect) {
+    preferences.vizType = target.value === "kpi" ? "table" : target.value;
+  }
+
+  syncSelects();
+};
+
+dataSelect?.addEventListener("change", handleSelectChange);
+vizSelect?.addEventListener("change", handleSelectChange);
+chatDataSelect?.addEventListener("change", handleSelectChange);
+chatVizSelect?.addEventListener("change", handleSelectChange);
+syncSelects();
+revealDashboardBlocks();
+
+modeButtons.forEach((button) => {
+  button.addEventListener("click", () => {
+    const mode = button.dataset.dashboardMode || "executive";
+    setActiveModeButton(mode);
+    if (mode === "custom") {
+      toggleCustomQuery(true);
+      return;
+    }
+    toggleCustomQuery(false);
+    renderDashboard(mode);
+  });
+});
+
+addWidgetButton?.addEventListener("click", () => {
+  openWidgetPicker();
+});
+
+document.querySelectorAll("[data-widget-close]").forEach((btn) => {
+  btn.addEventListener("click", closeWidgetPicker);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && widgetPicker && !widgetPicker.hidden) {
+    closeWidgetPicker();
+  }
+});
+
+const openDataManager = () => {
+  if (!dataManager) return;
+  dataManager.hidden = false;
+};
+
+const closeDataManager = () => {
+  if (!dataManager) return;
+  dataManager.hidden = true;
+};
+
+manageDataButton?.addEventListener("click", openDataManager);
+
+document.querySelectorAll("[data-data-close]").forEach((btn) => {
+  btn.addEventListener("click", closeDataManager);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && dataManager && !dataManager.hidden) {
+    closeDataManager();
+  }
+});
+
+if (dataFlowCanvas && dataFlowStage) {
+  let isDragging = false;
+  let startX = 0;
+  let startY = 0;
+  let originX = 0;
+  let originY = 0;
+
+  const getStagePos = () => ({
+    x: Number(dataFlowStage.dataset.x || 0),
+    y: Number(dataFlowStage.dataset.y || 0)
+  });
+
+  const setStagePos = (x, y) => {
+    dataFlowStage.dataset.x = `${x}`;
+    dataFlowStage.dataset.y = `${y}`;
+    dataFlowStage.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  };
+
+  dataFlowCanvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    if (event.target.closest(".flow-node")) return;
+    isDragging = true;
+    const pos = getStagePos();
+    originX = pos.x;
+    originY = pos.y;
+    startX = event.clientX;
+    startY = event.clientY;
+    dataFlowCanvas.classList.add("dragging");
+    dataFlowCanvas.setPointerCapture(event.pointerId);
+  });
+
+  dataFlowCanvas.addEventListener("pointermove", (event) => {
+    if (!isDragging) return;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    setStagePos(originX + dx, originY + dy);
+  });
+
+  const stopDrag = (event) => {
+    if (!isDragging) return;
+    isDragging = false;
+    dataFlowCanvas.classList.remove("dragging");
+    if (event?.pointerId !== undefined) {
+      dataFlowCanvas.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  dataFlowCanvas.addEventListener("pointerup", stopDrag);
+  dataFlowCanvas.addEventListener("pointercancel", stopDrag);
+}
+
+customQueryForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const query = customQueryInput?.value?.trim();
+  if (!query) return;
+  setActiveModeButton("custom");
+  toggleCustomQuery(true);
+  applyCustomRequest(query);
+  if (customQueryHint) customQueryHint.textContent = `Showing results for: "${query}"`;
+});
+
+document.querySelectorAll(".reports-file").forEach((item) => {
+  item.addEventListener("click", () => {
+    const title = item.querySelector(".reports-file-name")?.textContent?.trim() || "Report";
+    openReportOverlay(title);
+  });
+});
+
+document.querySelectorAll("[data-report-close]").forEach((btn) => {
+  btn.addEventListener("click", closeReportOverlay);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && reportOverlay && !reportOverlay.hidden) {
+    closeReportOverlay();
+  }
+});
+
+const getChatKitUserId = () => {
+  const key = "chatkit_user_id";
+  const existing = localStorage.getItem(key);
+  if (existing) return existing;
+  const next =
+    (typeof crypto !== "undefined" && crypto.randomUUID && crypto.randomUUID()) ||
+    `user-${Math.random().toString(36).slice(2, 10)}`;
+  localStorage.setItem(key, next);
+  return next;
+};
+
+const initChatKit = async () => {
+  if (!chatkitRoot || chatkitInitAttempted) return;
+  chatkitInitAttempted = true;
+
+  try {
+    const configRes = await fetch("/api/chatkit/config");
+    const config = await configRes.json();
+    chatkitEnabled = Boolean(config.enabled);
+
+    if (!chatkitEnabled) {
+      if (chatkitFallback) chatkitFallback.hidden = false;
+      return;
+    }
+
+    if (chatkitFallback) chatkitFallback.hidden = true;
+    setMode("chatkit");
+
+    const user = getChatKitUserId();
+
+    const tryInit = () => {
+      if (!chatkitRoot.setOptions) return false;
+      chatkitRoot.setOptions({
+        api: {
+          async getClientSecret() {
+            const response = await fetch("/api/chatkit/session", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ user })
+            });
+            const payload = await response.json();
+            if (payload.error) {
+              throw new Error(payload.error);
+            }
+            return payload.client_secret;
+          }
+        }
+      });
+      chatkitInitialized = true;
+      return true;
+    };
+
+    if (!tryInit()) {
+      const interval = setInterval(() => {
+        if (tryInit()) clearInterval(interval);
+      }, 200);
+      setTimeout(() => clearInterval(interval), 6000);
+    }
+  } catch (error) {
+    console.warn("ChatKit init failed:", error);
+    if (chatkitFallback) chatkitFallback.hidden = false;
+  }
+};
+
+const buildWidgetCard = (widget) => {
+  const card = document.createElement("div");
+  card.className = "card ai-widget-card";
+  const showInsightsFlag = showInsights;
+
+  const headerHtml = (title, downloadable = false) => `
+    <div class="card-header">
+      <h3>${title}</h3>
+      ${downloadable ? `<button class="ai-download" type="button">Download</button>` : ""}
+    </div>
+  `;
+
+  const normalizeWidget = (input) => {
+    if (!input || input.type !== "kpi") return input;
+    return {
+      type: "table",
+      title: input.title || "Summary",
+      data: {
+        value: null,
+        trend: null,
+        labels: null,
+        series: null,
+        columns: ["Metric", "Value"],
+        rows: [[input.title || "Value", input.data?.value ?? ""]],
+        notes: input.data?.trend ? [input.data.trend] : null
+      }
+    };
+  };
+
+  widget = normalizeWidget(widget);
+
+  const formatCompact = (value) => {
+    if (value === null || value === undefined || Number.isNaN(value)) return "";
+    const abs = Math.abs(value);
+    if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+    if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+    if (abs >= 100) return `${value.toFixed(0)}`;
+    if (abs >= 10) return `${value.toFixed(1)}`;
+    return `${value.toFixed(2)}`;
+  };
+
+  const formatPercent = (value) => {
+    if (!Number.isFinite(value)) return "";
+    const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1);
+    return `${rounded}%`;
+  };
+
+  const buildLineInsights = (labels, series) => {
+    if (!series.length) return { context: "", summary: "" };
+    const first = series[0];
+    const last = series[series.length - 1];
+    const change = last - first;
+    const pct = first !== 0 ? (change / first) * 100 : null;
+    const dir = change > 0 ? "upward" : change < 0 ? "downward" : "flat";
+    const maxVal = Math.max(...series);
+    const minVal = Math.min(...series);
+    const maxIdx = series.indexOf(maxVal);
+    const minIdx = series.indexOf(minVal);
+    const firstLabel = labels[0] || "start";
+    const lastLabel = labels[labels.length - 1] || "end";
+    const maxLabel = labels[maxIdx] || `P${maxIdx + 1}`;
+    const minLabel = labels[minIdx] || `P${minIdx + 1}`;
+
+    const context = `Context: ${widget.title} moves ${dir} from ${firstLabel} to ${lastLabel}.`;
+    const summary =
+      `Summary: ${dir} change of ${formatCompact(change)}${pct !== null ? ` (${formatPercent(pct)})` : ""}. ` +
+      `Peak at ${maxLabel} (${formatCompact(maxVal)}), low at ${minLabel} (${formatCompact(minVal)}).`;
+
+    return { context, summary };
+  };
+
+  const buildBarInsights = (labels, series) => {
+    if (!series.length) return { context: "", summary: "" };
+    const maxVal = Math.max(...series);
+    const maxIdx = series.indexOf(maxVal);
+    const total = series.reduce((sum, val) => sum + (Number(val) || 0), 0);
+    const topLabel = labels[maxIdx] || `P${maxIdx + 1}`;
+    const share = total > 0 ? (maxVal / total) * 100 : null;
+    const context = `Context: ${widget.title} compares ${labels.length} categories.`;
+    const summary =
+      `Summary: ${topLabel} leads at ${formatCompact(maxVal)}` +
+      `${share !== null ? ` (${formatPercent(share)} of total)` : ""}.`;
+    return { context, summary };
+  };
+
+  if (widget.type === "kpi") {
+    card.innerHTML = `
+      ${headerHtml(widget.title)}
+      <strong style="font-size: 28px">${widget.data.value ?? ""}</strong>
+      <p class="trend up">${widget.data.trend ?? ""}</p>
+    `;
+  }
+
+  if (widget.type === "note") {
+    const notes = (widget.data.notes || []).map((note) => `<li>${note}</li>`).join("");
+    card.innerHTML = `
+      ${headerHtml(widget.title)}
+      <ul class="list">${notes}</ul>
+    `;
+  }
+
+  if (widget.type === "bar") {
+    const labels = widget.data.labels || [];
+    const series = widget.data.series || [];
+    const bars = labels
+      .map((label, idx) => {
+        const value = series[idx] ?? 0;
+        return `
+          <div class="bar" style="--value: ${Math.min(value, 100)}%">
+            <span>${label}</span>
+            <strong>${value}</strong>
+          </div>
+        `;
+      })
+      .join("");
+
+    const insights = buildBarInsights(labels, series);
+    const insightHtml = showInsightsFlag
+      ? `
+      <div class="ai-insight">
+        <p class="ai-context">${insights.context}</p>
+        <p class="ai-summary">${insights.summary}</p>
+      </div>
+    `
+      : "";
+    card.innerHTML = `
+      ${headerHtml(widget.title, true)}
+      <div class="bar-chart">${bars}</div>
+      ${insightHtml}
+    `;
+  }
+
+  if (widget.type === "line") {
+    const labels = widget.data.labels || [];
+    const series = (widget.data.series || []).map((value) => Number(value) || 0);
+    const width = 640;
+    const height = 220;
+    const pad = { top: 16, right: 16, bottom: 40, left: 46 };
+    const innerW = width - pad.left - pad.right;
+    const innerH = height - pad.top - pad.bottom;
+    const count = Math.max(series.length, 1);
+    let min = Math.min(...series, 0);
+    let max = Math.max(...series, 1);
+    if (min === max) {
+      min -= 1;
+      max += 1;
+    }
+    const range = max - min;
+
+    const scaleX = (idx) => pad.left + (idx / (count - 1 || 1)) * innerW;
+    const scaleY = (val) => pad.top + innerH - ((val - min) / range) * innerH;
+
+    const points = series.map((value, idx) => `${scaleX(idx)} ${scaleY(value)}`).join(" ");
+    const areaPath =
+      `M${pad.left} ${pad.top + innerH} ` +
+      series.map((value, idx) => `L${scaleX(idx)} ${scaleY(value)}`).join(" ") +
+      ` L${pad.left + innerW} ${pad.top + innerH} Z`;
+
+    const yTicks = 4;
+    const formatVal = (val) => {
+      if (Math.abs(val) >= 1000) return `${(val / 1000).toFixed(1)}k`;
+      if (Math.abs(val) >= 100) return `${val.toFixed(0)}`;
+      return `${val.toFixed(1)}`;
+    };
+    const gridLines = Array.from({ length: yTicks + 1 })
+      .map((_, idx) => {
+        const y = pad.top + (innerH / yTicks) * idx;
+        const value = max - (range / yTicks) * idx;
+        return `
+          <g class="ai-line-grid">
+            <line x1="${pad.left}" y1="${y}" x2="${pad.left + innerW}" y2="${y}" />
+            <text x="${pad.left - 8}" y="${y + 4}" text-anchor="end">${formatVal(value)}</text>
+          </g>
+        `;
+      })
+      .join("");
+
+    const xLabels = labels.length ? labels : series.map((_, idx) => `P${idx + 1}`);
+    const step = Math.max(1, Math.ceil(xLabels.length / 6));
+    const xTicks = xLabels
+      .map((label, idx) => {
+        if (idx % step !== 0 && idx !== xLabels.length - 1) return "";
+        const x = scaleX(idx);
+        const y = pad.top + innerH + 18;
+        return `<text class="ai-line-xlabel" x="${x}" y="${y}" text-anchor="middle">${label}</text>`;
+      })
+      .join("");
+
+    const insights = buildLineInsights(xLabels, series);
+    const insightHtml = showInsightsFlag
+      ? `
+      <div class="ai-insight">
+        <p class="ai-context">${insights.context}</p>
+        <p class="ai-summary">${insights.summary}</p>
+      </div>
+    `
+      : "";
+    card.innerHTML = `
+      ${headerHtml(widget.title, true)}
+      <div class="ai-line-chart">
+        <svg viewBox="0 0 ${width} ${height}" aria-label="Line chart">
+          <defs>
+            <linearGradient id="lineFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.35" />
+              <stop offset="100%" stop-color="var(--accent)" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          ${gridLines}
+          <path d="${areaPath}" fill="url(#lineFill)" />
+          <polyline fill="none" stroke="var(--accent)" stroke-width="3" points="${points}" />
+          ${series
+            .map((value, idx) => `<circle class="ai-line-dot" cx="${scaleX(idx)}" cy="${scaleY(value)}" r="3" />`)
+            .join("")}
+          ${xTicks}
+        </svg>
+      </div>
+      ${insightHtml}
+    `;
+  }
+
+  if (widget.type === "table") {
+    const columns = widget.data.columns || [];
+    const rows = widget.data.rows || [];
+    const header = `<div class="row" style="font-weight: 600">${columns
+      .map((col) => `<span>${col}</span>`)
+      .join("")}</div>`;
+    const body = rows
+      .map(
+        (row) => `<div class="row">${row.map((cell) => `<span>${cell}</span>`).join("")}</div>`
+      )
+      .join("");
+
+    card.innerHTML = `
+      ${headerHtml(widget.title)}
+      <div class="ai-table">${header}${body}</div>
+    `;
+  }
+
+  const downloadBtn = card.querySelector(".ai-download");
+  if (downloadBtn) {
+    downloadBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      downloadWidgetChart(widget);
+    });
+  }
+
+  return card;
+};
+
+const buildAiSummaryText = (answerText, widgets = [], options = {}) => {
+  const includeAnswer = options.includeAnswer !== false;
+  const formatCompact = (value) => {
+    if (value === null || value === undefined || Number.isNaN(value)) return "";
+    const abs = Math.abs(value);
+    if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+    if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+    if (abs >= 100) return `${value.toFixed(0)}`;
+    if (abs >= 10) return `${value.toFixed(1)}`;
+    return `${value.toFixed(2)}`;
+  };
+
+  const formatPercent = (value) => {
+    if (!Number.isFinite(value)) return "";
+    const rounded = Math.abs(value) >= 10 ? value.toFixed(0) : value.toFixed(1);
+    return `${rounded}%`;
+  };
+
+  const sentences = [];
+
+  widgets.forEach((widget) => {
+    if (!widget || !widget.type || !widget.data) return;
+    if (widget.type === "line") {
+      const labels = widget.data.labels || [];
+      const series = (widget.data.series || []).map((v) => Number(v) || 0);
+      if (!series.length) return;
+      const first = series[0];
+      const last = series[series.length - 1];
+      const change = last - first;
+      const pct = first !== 0 ? (change / first) * 100 : null;
+      const maxVal = Math.max(...series);
+      const minVal = Math.min(...series);
+      const maxIdx = series.indexOf(maxVal);
+      const minIdx = series.indexOf(minVal);
+      const startLabel = labels[0] || "start";
+      const endLabel = labels[labels.length - 1] || "end";
+      const maxLabel = labels[maxIdx] || `P${maxIdx + 1}`;
+      const minLabel = labels[minIdx] || `P${minIdx + 1}`;
+      sentences.push(
+        `${widget.title}: it goes from ${formatCompact(first)} to ${formatCompact(last)}${
+          pct !== null ? ` (${formatPercent(pct)} change)` : ""
+        } between ${startLabel} and ${endLabel}. Highest point is ${formatCompact(maxVal)} (${maxLabel}); lowest is ${formatCompact(
+          minVal
+        )} (${minLabel}).`
+      );
+    }
+
+    if (widget.type === "bar") {
+      const labels = widget.data.labels || [];
+      const series = (widget.data.series || []).map((v) => Number(v) || 0);
+      if (!series.length) return;
+      const maxVal = Math.max(...series);
+      const maxIdx = series.indexOf(maxVal);
+      const total = series.reduce((sum, val) => sum + (Number(val) || 0), 0);
+      const topLabel = labels[maxIdx] || `P${maxIdx + 1}`;
+      const share = total > 0 ? (maxVal / total) * 100 : null;
+      sentences.push(
+        `${widget.title}: ${topLabel} is the biggest at ${formatCompact(maxVal)}${
+          share !== null ? ` (${formatPercent(share)} of the total)` : ""
+        }.`
+      );
+    }
+
+    if (widget.type === "table") {
+      const rows = widget.data.rows || [];
+      const topRow = rows[0] || [];
+      const topLabel = topRow[0] ?? "Top row";
+      sentences.push(`${widget.title}: ${rows.length} rows total. The first one is ${topLabel}.`);
+    }
+
+    if (widget.type === "note") {
+      const note = widget.data.notes?.[0];
+      if (note) sentences.push(`${widget.title}: ${note}`);
+    }
+  });
+
+  const friendlyIntro = "Here’s a simple readout:";
+  const prefix = includeAnswer && answerText ? `${answerText.trim()} ` : "";
+  if (sentences.length === 0) return answerText?.trim() || "";
+  return `${prefix}${friendlyIntro} ${sentences.join(" ")}`.trim();
+};
+
+const renderCombinedAiMessage = (messageEl, answerText, widgets, suggestions) => {
+  if (!messageEl) return;
+  messageEl.className = "message ai combined";
+  messageEl.innerHTML = "";
+
+  const textBlock = document.createElement("div");
+  textBlock.className = "ai-combined-text";
+  if (answerText) {
+    const answer = document.createElement("p");
+    answer.textContent = answerText;
+    textBlock.appendChild(answer);
+  }
+
+  const summaryText = buildAiSummaryText("", widgets, { includeAnswer: false });
+  if (summaryText) {
+    const summary = document.createElement("p");
+    summary.textContent = summaryText;
+    textBlock.appendChild(summary);
+  }
+  if (textBlock.childNodes.length) {
+    messageEl.appendChild(textBlock);
+  }
+
+  if (suggestions && suggestions.length) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "suggestion-block";
+    wrapper.innerHTML = `
+      <div class="suggestion-text">Want to develop this further?</div>
+      <div class="suggestion-pills">
+        ${suggestions
+          .slice(0, 3)
+          .map(
+            (suggestion) =>
+              `<button class="suggestion-pill" type="button" data-suggestion="${suggestion.replace(
+                /"/g,
+                "&quot;"
+              )}">${suggestion}</button>`
+          )
+          .join("")}
+      </div>
+    `;
+    messageEl.appendChild(wrapper);
+  }
+};
+
+const renderWidgets = (widgets) => {
+  if (AI_WIDGET_PLACEMENT === "chat") return;
+  widgetTarget.innerHTML = "";
+
+  if (!widgets || widgets.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "card placeholder";
+    empty.innerHTML = "<h3>No widgets returned</h3><p>Try a different prompt.</p>";
+    widgetTarget.appendChild(empty);
+    return;
+  }
+
+  widgets.forEach((widget) => widgetTarget.appendChild(buildWidgetCard(widget)));
+};
+
+const renderWidgetsToChat = (widgets, answerText) => {
+  if (!widgets || widgets.length === 0) return;
+
+  if (visualsOnly) {
+    aiBody.innerHTML = "";
+  }
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "message ai widgets";
+  const grid = document.createElement("div");
+  grid.className = "ai-widget-grid";
+  widgets.forEach((widget) => grid.appendChild(buildWidgetCard(widget)));
+  wrapper.appendChild(grid);
+  aiBody.appendChild(wrapper);
+  aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+const buildFallbackWidget = (prefs = {}) => {
+  if (!dataStore) return null;
+  const dataKey = prefs.dataKey || "auto";
+  const vizType = prefs.vizType || "auto";
+
+  const months = dataStore?.trends?.months || [];
+  const netRevenue = dataStore?.trends?.netRevenue || [];
+  const readm = dataStore?.trends?.readmissionRate || [];
+  const payer = dataStore?.payerMix || [];
+  const facilities = dataStore?.facilities || [];
+  const serviceLines = dataStore?.serviceLines || [];
+  const quality = dataStore?.quality || [];
+  const operations = dataStore?.operations || {};
+  const revenueCycle = dataStore?.revenueCycle || {};
+  const careGaps = dataStore?.careGaps || [];
+  const kpis = dataStore?.kpis || {};
+
+  const makeLine = (title, labels, series) => ({
+    type: "line",
+    title,
+    data: { labels, series }
+  });
+  const makeBar = (title, labels, series) => ({
+    type: "bar",
+    title,
+    data: { labels, series }
+  });
+
+  const chooseViz = (labels, series) => {
+    if (vizType === "line") return makeLine("Trend", labels, series);
+    if (vizType === "bar") return makeBar("Comparison", labels, series);
+    return makeLine("Trend", labels, series);
+  };
+
+  if (dataKey === "trends" || dataKey === "auto") {
+    if (months.length && netRevenue.length) {
+      return makeLine("Net Revenue Trend", months, netRevenue);
+    }
+    if (months.length && readm.length) {
+      return makeLine("Readmission Rate Trend", months, readm);
+    }
+  }
+
+  if (dataKey === "payerMix" && payer.length) {
+    return makeBar(
+      "Payer Mix (%)",
+      payer.map((p) => p.payer),
+      payer.map((p) => p.share)
+    );
+  }
+
+  if (dataKey === "facilities" && facilities.length) {
+    return makeBar(
+      "Facility Margins",
+      facilities.map((f) => f.name),
+      facilities.map((f) => f.margin)
+    );
+  }
+
+  if (dataKey === "serviceLines" && serviceLines.length) {
+    return makeBar(
+      "Service Line Discharges",
+      serviceLines.map((s) => s.service),
+      serviceLines.map((s) => s.discharges)
+    );
+  }
+
+  if (dataKey === "quality" && quality.length) {
+    return makeBar(
+      "Quality Metrics",
+      quality.map((q) => q.metric),
+      quality.map((q) => q.value)
+    );
+  }
+
+  if (dataKey === "operations") {
+    return makeBar(
+      "Operations Snapshot",
+      ["ED Wait", "Bed Turnover", "Staffing Var", "Overtime"],
+      [
+        operations.edWaitTimeMinutes ?? 0,
+        operations.bedTurnoverHours ?? 0,
+        Math.abs(operations.staffingVariancePct ?? 0),
+        operations.overtimeHours ?? 0
+      ]
+    );
+  }
+
+  if (dataKey === "revenueCycle") {
+    return makeBar(
+      "Revenue Cycle KPIs",
+      ["Clean Claims", "Days in AR", "First Pass", "Denial Rate"],
+      [
+        revenueCycle.claimsCleanRate ?? 0,
+        revenueCycle.daysInAr ?? 0,
+        revenueCycle.firstPassYield ?? 0,
+        revenueCycle.denialRate ?? 0
+      ]
+    );
+  }
+
+  if (dataKey === "careGaps" && careGaps.length) {
+    return makeBar(
+      "Care Gaps (Members)",
+      careGaps.map((g) => g.gap),
+      careGaps.map((g) => g.members)
+    );
+  }
+
+  if (dataKey === "kpis") {
+    return makeBar(
+      "KPI Snapshot",
+      ["Operating Margin", "Avg LOS", "Readmission"],
+      [kpis.operatingMargin ?? 0, kpis.averageLosDays ?? 0, kpis.readmissionRate ?? 0]
+    );
+  }
+
+  if (months.length && netRevenue.length) {
+    return makeLine("Net Revenue Trend", months, netRevenue);
+  }
+  if (payer.length) {
+    return makeBar(
+      "Payer Mix (%)",
+      payer.map((p) => p.payer),
+      payer.map((p) => p.share)
+    );
+  }
+
+  return null;
+};
+
+const sendMessage = async (message) => {
+  try {
+    const isFirstChatMessage = !aiBody?.querySelector(".message.user");
+    addMessage(message, "user");
+
+    if (!dataStore) {
+      await loadData();
+    }
+
+    if (pendingClarification) {
+      const normalized = message.trim().toLowerCase();
+      const skipValue = normalized === "skip" || normalized === "none" || normalized === "n/a";
+      const step = pendingClarification.steps[pendingClarification.stepIndex];
+      if (step) {
+        pendingClarification.answers[step.id] = skipValue ? "" : message.trim();
+        pendingClarification.stepIndex += 1;
+      }
+
+      if (pendingClarification.stepIndex < pendingClarification.steps.length) {
+        const nextStep = pendingClarification.steps[pendingClarification.stepIndex];
+        const wrapper = document.createElement("div");
+        aiBody.appendChild(wrapper);
+        renderClarifyingMessage(
+          {
+            question: nextStep.question,
+            chips: nextStep.chips || [],
+            index: pendingClarification.stepIndex,
+            total: pendingClarification.steps.length
+          },
+          wrapper
+        );
+        return;
+      }
+
+      const answers = pendingClarification.answers || {};
+      const clarifications = Object.entries(answers)
+        .filter(([, value]) => value && value.trim())
+        .map(([key, value]) => `${key}: ${value}`)
+        .join("; ");
+      const combinedMessage = clarifications
+        ? `${pendingClarification.query}\n\nClarifications: ${clarifications}`
+        : pendingClarification.query;
+
+      if (
+        pendingClarification?.placeholder?.isConnected &&
+        pendingClarification.placeholder.classList.contains("thinking")
+      ) {
+        pendingClarification.placeholder.remove();
+      }
+      pendingClarification = null;
+      message = combinedMessage;
+    } else if (isFirstChatMessage) {
+      const steps = buildClarifyingQuestions(message);
+      const placeholder = createThinkingBubble();
+      aiBody.appendChild(placeholder);
+      aiBody.scrollTop = aiBody.scrollHeight;
+
+      const token = `clarify-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      pendingClarification = {
+        token,
+        query: message,
+        steps,
+        stepIndex: 0,
+        answers: {},
+        placeholder
+      };
+
+      const delay = 1000 + Math.random() * 2000;
+      setTimeout(() => {
+        if (!pendingClarification || pendingClarification.token !== token) return;
+        const step = pendingClarification.steps[pendingClarification.stepIndex];
+        renderClarifyingMessage(
+          {
+            question: step.question,
+            chips: step.chips || [],
+            index: pendingClarification.stepIndex,
+            total: pendingClarification.steps.length
+          },
+          pendingClarification.placeholder || placeholder
+        );
+      }, delay);
+      return;
+    }
+
+    const thinkingBubble = createThinkingBubble();
+    aiBody.appendChild(thinkingBubble);
+    aiBody.scrollTop = aiBody.scrollHeight;
+
+    const effectivePreferences = { ...preferences };
+
+    const response = await fetch("/api/ai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, data: dataStore, preferences: effectivePreferences })
+    });
+
+    const payload = await response.json();
+    const lastMessage = thinkingBubble;
+
+    if (payload.error) {
+      if (lastMessage) {
+        lastMessage.textContent = payload.message || payload.error;
+      }
+      return;
+    }
+
+    const widgets = Array.isArray(payload.widgets) ? payload.widgets : [];
+    const answer = payload.answer_text || payload.message || "Here you go.";
+    const suggestions = buildSuggestions(message);
+
+    if ((payload.kind === "widgets" || payload.kind === "both") && widgets.length) {
+      if (AI_WIDGET_PLACEMENT !== "chat") {
+        renderWidgets(widgets);
+      }
+      renderWidgetsToChat(widgets, answer);
+      if (lastMessage) {
+        renderCombinedAiMessage(lastMessage, answer, widgets, suggestions);
+        aiBody.appendChild(lastMessage);
+      }
+    } else if (lastMessage) {
+      renderCombinedAiMessage(lastMessage, answer, widgets, suggestions);
+    }
+  } catch (error) {
+    const lastMessage = aiBody.lastElementChild;
+    if (lastMessage) lastMessage.textContent = "Something went wrong.";
+  }
+};
+
+const autosizeTextarea = (el) => {
+  el.style.height = "auto";
+  el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+};
+
+aiMessage.addEventListener("input", () => autosizeTextarea(aiMessage));
+autosizeTextarea(aiMessage);
+
+aiForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = aiMessage.value.trim();
+  if (!message) return;
+  aiMessage.value = "";
+  autosizeTextarea(aiMessage);
+  setMode("chat");
+  await sendMessage(message);
+});
+
+aiChatForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = aiChatMessage.value.trim();
+  if (!message) return;
+  aiChatMessage.value = "";
+  await sendMessage(message);
+});
+
+aiChips?.addEventListener("click", (event) => {
+  const btn = event.target?.closest?.("button.ai-chip");
+  if (!btn) return;
+  aiMessage.value = btn.textContent.trim();
+  autosizeTextarea(aiMessage);
+  aiMessage.focus();
+});
+
+aiBody?.addEventListener("click", (event) => {
+  const btn = event.target?.closest?.(".suggestion-pill");
+  if (!btn) return;
+  const suggestion = btn.dataset.suggestion || btn.textContent.trim();
+  if (!suggestion) return;
+  setMode("chat");
+  sendMessage(suggestion);
+});

@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "system": "PulseSight Health",
+    "period": "FY2026 YTD",
+    "currency": "USD",
+    "timezone": "America/New_York"
+  },
+  "kpis": {
+    "netPatientRevenue": 18200000,
+    "operatingMargin": 4.8,
+    "averageLosDays": 3.8,
+    "readmissionRate": 9.6,
+    "edLeftWithoutBeingSeen": 1.9,
+    "patientSatisfaction": 4.6
+  },
+  "trends": {
+    "months": ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"],
+    "netRevenue": [15.2, 17.6, 16.1, 18.7, 16.8, 19.1],
+    "readmissionRate": [12.6, 10.1, 12.0, 9.2, 11.4, 9.0],
+    "averageLosDays": [4.2, 4.1, 4.0, 3.9, 3.9, 3.8],
+    "caseMixIndex": [1.48, 1.5, 1.52, 1.54, 1.55, 1.57]
+  },
+  "payerMix": [
+    { "payer": "Medicare", "share": 42 },
+    { "payer": "Medicaid", "share": 28 },
+    { "payer": "Commercial", "share": 24 },
+    { "payer": "Self Pay", "share": 6 }
+  ],
+  "serviceLines": [
+    { "service": "Cardiology", "discharges": 2630, "margin": 6.2 },
+    { "service": "Orthopedics", "discharges": 1975, "margin": 5.4 },
+    { "service": "Oncology", "discharges": 1715, "margin": 4.7 },
+    { "service": "General Surgery", "discharges": 1380, "margin": 3.1 },
+    { "service": "Behavioral Health", "discharges": 540, "margin": 2.6 }
+  ],
+  "facilities": [
+    { "name": "Northview Medical", "capacity": 82, "qualityScore": 92, "margin": 6.4, "readmissionRate": 8.8 },
+    { "name": "Eastwood Memorial", "capacity": 74, "qualityScore": 88, "margin": 4.8, "readmissionRate": 9.7 },
+    { "name": "Harborline", "capacity": 90, "qualityScore": 94, "margin": -1.2, "readmissionRate": 10.5 },
+    { "name": "Summit Rehab", "capacity": 68, "qualityScore": 86, "margin": 3.2, "readmissionRate": 9.1 }
+  ],
+  "quality": [
+    { "metric": "Sepsis Response < 60m", "value": 88, "target": 90 },
+    { "metric": "Discharge Planning Compliance", "value": 92, "target": 95 },
+    { "metric": "Falls per 1,000 Patient Days", "value": 3.1, "target": 2.8 },
+    { "metric": "CLABSI Rate", "value": 0.8, "target": 0.6 }
+  ],
+  "operations": {
+    "edWaitTimeMinutes": 38,
+    "bedTurnoverHours": 3.1,
+    "staffingVariancePct": -2.4,
+    "overtimeHours": 980
+  },
+  "revenueCycle": {
+    "claimsCleanRate": 78,
+    "daysInAr": 42,
+    "firstPassYield": 88,
+    "denialRate": 6.1
+  },
+  "careGaps": [
+    { "gap": "Diabetes A1C > 9%", "members": 164, "trend": "down" },
+    { "gap": "Hypertension control", "members": 238, "trend": "flat" },
+    { "gap": "Colorectal screening", "members": 112, "trend": "up" }
+  ]
+}

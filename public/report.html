@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Healthcare BI Report</title>
+    <link rel="stylesheet" href="report.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:wght@400;600;700&family=Manrope:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main class="report-shell">
+      <header class="report-hero">
+        <div class="report-hero-left">
+          <div class="report-tag" id="report-tag">Healthcare BI Report</div>
+          <h1 id="report-title">System Performance Snapshot</h1>
+          <p class="report-sub" id="report-sub">
+            Curated performance insights with equity, operations, and quality lenses.
+          </p>
+          <div class="report-meta">
+            <div>
+              <span>System</span>
+              <strong id="report-system">RenalCare Health System</strong>
+            </div>
+            <div>
+              <span>Period</span>
+              <strong id="report-period">FY2026 Q1</strong>
+            </div>
+            <div>
+              <span>Generated</span>
+              <strong id="report-generated">Feb 24, 2026</strong>
+            </div>
+          </div>
+        </div>
+        <aside class="report-hero-right">
+          <div class="report-badge" id="report-id">RC-0642</div>
+          <div class="report-owner">
+            <div class="report-owner-title">Prepared for</div>
+            <div class="report-owner-name" id="report-owner">Executive Leadership</div>
+            <div class="report-owner-sub">Enterprise Analytics Office</div>
+          </div>
+        </aside>
+      </header>
+
+      <section class="report-grid" id="report-kpis"></section>
+
+      <section class="report-main">
+        <div class="report-left">
+          <section class="report-card" id="report-summary">
+            <div class="report-card-title">Executive Summary</div>
+            <div class="report-card-body" id="report-summary-body"></div>
+          </section>
+
+          <section class="report-card">
+            <div class="report-card-title">Priority Findings</div>
+            <ul class="report-list" id="report-findings"></ul>
+          </section>
+
+          <section class="report-card" id="report-chart-card">
+            <div class="report-card-title" id="report-chart-title">Trend Spotlight</div>
+            <div class="report-chart" id="report-chart"></div>
+          </section>
+        </div>
+
+        <div class="report-right">
+          <section class="report-card" id="report-data-packs">
+            <div class="report-card-title">Data Packs Included</div>
+            <div class="report-pill-grid" id="report-data-packs-list"></div>
+          </section>
+
+          <section class="report-card" id="report-actions">
+            <div class="report-card-title">Recommended Actions</div>
+            <ul class="report-list" id="report-actions-list"></ul>
+          </section>
+
+          <section class="report-card" id="report-sources">
+            <div class="report-card-title">Source Systems</div>
+            <div class="report-source-grid" id="report-source-grid"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="report-card report-table-card" id="report-table-card">
+        <div class="report-card-title">Facility Benchmarking</div>
+        <div class="report-table" id="report-table"></div>
+      </section>
+
+      <section class="report-section-grid" id="report-sections"></section>
+
+      <footer class="report-footer">
+        <span id="report-footer-system">RenalCare Analytics</span>
+        <span>Confidential · Internal Use Only</span>
+      </footer>
+    </main>
+
+    <script src="report.js"></script>
+  </body>
+</html>

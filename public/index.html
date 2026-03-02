@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Healthcare BI Dashboard</title>
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:wght@300;500;700&family=Inter:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.platform.openai.com/deployments/chatkit/chatkit.js" async></script>
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js" async></script>
+  </head>
+  <body>
+    <div id="splash" class="splash" aria-hidden="true">
+      <div class="splash-bg"></div>
+      <div class="splash-grid"></div>
+
+      <div class="splash-rings">
+        <div class="splash-ring splash-ring-1"></div>
+        <div class="splash-ring splash-ring-2"></div>
+        <div class="splash-ring splash-ring-3"></div>
+      </div>
+
+      <div class="splash-particles" id="splash-particles"></div>
+
+      <div class="splash-center">
+        <div class="splash-mark-wrap">
+          <div class="splash-mark"></div>
+          <div class="splash-mark-glow"></div>
+        </div>
+        <div class="splash-wordmark">
+          <span class="splash-brand">RenalCare</span>
+          <span class="splash-sub">Healthcare BI</span>
+        </div>
+        <div class="splash-tagline">Intelligent insights for better patient outcomes</div>
+      </div>
+
+      <div class="splash-sweep"></div>
+
+      <div class="splash-footer">
+        <div class="splash-bar-track">
+          <div class="splash-bar-fill"></div>
+        </div>
+        <div class="splash-status">Loading data pipeline…</div>
+      </div>
+    </div>
+
+    <div class="page">
+      <main class="content">
+        <section class="page-title">
+          <div class="page-title-left">
+            <div class="page-brand">
+              <div class="brand-mark"></div>
+              <div>
+                <div class="brand-title">RenalCare</div>
+                <div class="brand-sub">Healthcare BI</div>
+              </div>
+            </div>
+          </div>
+          <div class="page-tabs">
+            <div class="mode-controls">
+              <div class="mode-actions">
+                <button class="mode-button active" data-dashboard-mode="executive">Executive</button>
+                <button class="mode-button" data-dashboard-mode="revenue">Revenue Cycle</button>
+                <button class="mode-button" data-dashboard-mode="operations">Operations</button>
+                <button class="mode-button" data-dashboard-mode="quality">Quality &amp; Safety</button>
+                <button class="mode-button" data-dashboard-mode="population">Population Health</button>
+                <button class="mode-button" data-dashboard-mode="custom">Custom</button>
+              </div>
+              <button class="mode-add" id="add-widget" type="button" aria-label="Add widget">+</button>
+            </div>
+          </div>
+          <div class="page-actions">
+            <button class="chip" type="button">Oct 18 - Nov 18</button>
+            <button class="chip icon-only" type="button" aria-label="Filter">
+              <i data-lucide="filter"></i>
+            </button>
+            <button class="chip icon-only" type="button" aria-label="Export">
+              <i data-lucide="download"></i>
+            </button>
+            <button class="chip manage-data" id="manage-data" type="button">Manage data</button>
+          </div>
+        </section>
+
+        <section class="dashboard-modes">
+          <form class="custom-query" id="custom-query" hidden>
+            <label class="custom-query-label" for="custom-query-input">Custom query</label>
+            <div class="custom-query-field">
+              <input
+                id="custom-query-input"
+                name="custom-query-input"
+                type="text"
+                placeholder="e.g. payer mix, readmission trend, facility benchmark"
+                autocomplete="off"
+              />
+              <button class="custom-query-submit" type="submit">Apply</button>
+            </div>
+            <div class="custom-query-hint" id="custom-query-hint">
+              Tip: use keywords like "payer", "readmission", "LOS", or "revenue cycle".
+            </div>
+          </form>
+        </section>
+
+        <section class="kpi-grid" id="dashboard-kpis"></section>
+
+        <section class="grid" id="dashboard-grid"></section>
+
+        <section class="grid" id="ai-widgets" hidden></section>
+      </main>
+    </div>
+
+    <div class="widget-picker" id="widget-picker" hidden>
+      <div class="widget-picker-backdrop" data-widget-close></div>
+      <div class="widget-picker-panel" role="dialog" aria-modal="true" aria-label="Add widget">
+        <header class="widget-picker-header">
+          <div>
+            <div class="widget-picker-title">Add widget</div>
+            <div class="widget-picker-sub">Choose a widget to add to the dashboard.</div>
+          </div>
+          <button class="widget-picker-close" type="button" data-widget-close>Close</button>
+        </header>
+        <div class="widget-picker-grid" id="widget-picker-grid"></div>
+      </div>
+    </div>
+
+    <div class="data-manager" id="data-manager" hidden>
+      <div class="data-manager-backdrop" data-data-close></div>
+      <div class="data-manager-panel" role="dialog" aria-modal="true" aria-label="Manage data">
+        <header class="data-manager-header">
+          <div>
+            <div class="data-manager-title">Manage data</div>
+            <div class="data-manager-sub">Connect sources, schedule refreshes, and audit data quality.</div>
+          </div>
+          <button class="data-manager-close" type="button" data-data-close aria-label="Close data manager">×</button>
+        </header>
+        <section class="data-manager-body">
+          <aside class="data-manager-sidebar">
+            <div class="data-manager-section-title">Connected sources</div>
+            <div class="data-manager-card">
+              <div class="data-manager-card-top">
+                <div class="data-manager-label">Primary EHR</div>
+                <button class="data-manager-action primary" type="button">Import from Epic</button>
+              </div>
+              <div class="data-manager-title-sm">Epic</div>
+              <div class="data-manager-meta">
+                <span>Last sync: 2 hours ago</span>
+                <span>12 tables</span>
+              </div>
+            </div>
+            <div class="data-manager-card">
+              <div class="data-manager-card-top">
+                <div class="data-manager-label">Claims & Payers</div>
+                <button class="data-manager-action" type="button">Manage feeds</button>
+              </div>
+              <div class="data-manager-title-sm">Clearinghouse</div>
+              <div class="data-manager-meta">
+                <span>Next refresh: Today</span>
+                <span>6:00 PM</span>
+              </div>
+            </div>
+            <div class="data-manager-card">
+              <div class="data-manager-card-top">
+                <div class="data-manager-label">Ops Systems</div>
+                <button class="data-manager-action" type="button">Configure</button>
+              </div>
+              <div class="data-manager-title-sm">Staffing + Bed Flow</div>
+              <div class="data-manager-meta">
+                <span>Active sources</span>
+                <span>4 feeds</span>
+              </div>
+            </div>
+
+            <div class="data-manager-section-title">Available connectors</div>
+            <div class="data-connector">
+              <span>Lab systems</span>
+              <button class="data-manager-action ghost" type="button">Connect</button>
+            </div>
+            <div class="data-connector">
+              <span>Scheduling</span>
+              <button class="data-manager-action ghost" type="button">Connect</button>
+            </div>
+            <div class="data-connector">
+              <span>Patient surveys</span>
+              <button class="data-manager-action ghost" type="button">Connect</button>
+            </div>
+          </aside>
+
+          <main class="data-manager-canvas">
+            <div class="data-manager-tabs">
+              <button class="data-tab active" type="button">Node map</button>
+              <button class="data-tab" type="button">Sequence</button>
+              <div class="data-ai-pill">AI Applied · Flow optimized</div>
+            </div>
+            <div class="data-flow-canvas" id="data-flow-canvas">
+              <div class="data-flow-stage" id="data-flow-stage" data-x="0" data-y="0">
+                <svg class="data-flow-lines" viewBox="0 0 1200 700" preserveAspectRatio="none" aria-hidden="true">
+                  <path d="M320 200 C420 200 440 200 500 200" />
+                  <path d="M320 430 C420 430 440 430 500 430" />
+                  <path d="M700 300 C800 300 820 170 900 170" />
+                  <path d="M700 340 C800 340 820 520 900 520" />
+                </svg>
+
+                <div class="flow-node" style="left: 100px; top: 150px;">
+                  <div class="flow-node-title">Epic EHR</div>
+                  <div class="flow-node-meta">ADT, encounters, meds</div>
+                  <span class="flow-node-tag">Inbound</span>
+                </div>
+                <div class="flow-node" style="left: 100px; top: 380px;">
+                  <div class="flow-node-title">Clearinghouse</div>
+                  <div class="flow-node-meta">Claims + remits</div>
+                  <span class="flow-node-tag">Inbound</span>
+                </div>
+                <div class="flow-node primary" style="left: 500px; top: 260px;">
+                  <div class="flow-node-title">Enterprise Data Lake</div>
+                  <div class="flow-node-meta">ETL · Normalization · QA</div>
+                  <span class="flow-node-tag ok">Healthy</span>
+                </div>
+                <div class="flow-node" style="left: 900px; top: 110px;">
+                  <div class="flow-node-title">BI Dashboards</div>
+                  <div class="flow-node-meta">Executive + Ops</div>
+                  <span class="flow-node-tag">Outbound</span>
+                </div>
+                <div class="flow-node" style="left: 900px; top: 460px;">
+                  <div class="flow-node-title">Quality Registry</div>
+                  <div class="flow-node-meta">Weekly extracts</div>
+                  <span class="flow-node-tag">Outbound</span>
+                </div>
+              </div>
+            </div>
+          </main>
+        </section>
+      </div>
+    </div>
+
+    <div class="action-dock" id="action-dock">
+      <button class="dock-btn reports" id="reports-toggle" type="button">
+        Reports
+        <span class="dock-count" aria-label="3 reports">3</span>
+      </button>
+      <button class="dock-btn notify" id="notify-toggle" type="button" aria-expanded="false">
+        <span class="dock-heart">
+          <span class="dock-heart-line"></span>
+        </span>
+        Overall score
+      </button>
+      <button class="dock-btn ai" id="ai-fab" type="button">
+        Ask AI
+      </button>
+      <div class="reports-popover" id="reports-popover" hidden>
+        <section class="reports-panel">
+          <header class="reports-header">
+            <div>
+              <div class="reports-title">Reports</div>
+              <div class="reports-sub">Quick actions and recent exports</div>
+            </div>
+            <button class="reports-close" type="button" aria-label="Close reports">×</button>
+          </header>
+          <div class="reports-actions">
+            <button class="reports-action primary" id="report-generator-open" type="button">
+              Generate New Report
+            </button>
+            <button class="reports-action" type="button">Summarise Epic Report</button>
+          </div>
+          <div class="reports-list">
+            <div class="reports-list-title">Recent files</div>
+            <div class="reports-file">
+              <span class="reports-file-icon pdf" aria-hidden="true">PDF</span>
+              <div class="reports-file-content">
+                <div class="reports-file-name">System Performance Snapshot</div>
+                <div class="reports-file-meta">PDF · Feb 17, 2026 · 2.4 MB</div>
+              </div>
+              <div class="reports-file-actions">
+                <button class="reports-file-more" type="button" aria-label="More options">⋯</button>
+              </div>
+            </div>
+            <div class="reports-file">
+              <span class="reports-file-icon xlsx" aria-hidden="true">XLS</span>
+              <div class="reports-file-content">
+                <div class="reports-file-name">Revenue Cycle Deep Dive</div>
+                <div class="reports-file-meta">XLSX · Feb 15, 2026 · 1.1 MB</div>
+              </div>
+              <div class="reports-file-actions">
+                <button class="reports-file-more" type="button" aria-label="More options">⋯</button>
+              </div>
+            </div>
+            <div class="reports-file">
+              <span class="reports-file-icon pdf" aria-hidden="true">PDF</span>
+              <div class="reports-file-content">
+                <div class="reports-file-name">Quality &amp; Safety Board Pack</div>
+                <div class="reports-file-meta">PDF · Feb 10, 2026 · 3.7 MB</div>
+              </div>
+              <div class="reports-file-actions">
+                <button class="reports-file-more" type="button" aria-label="More options">⋯</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="notify-popover" id="notify-popover" hidden>
+        <section class="notify-panel">
+          <div class="notify-metrics">
+            <article class="notify-cell">
+              <div class="notify-cell-top">
+                <span data-notify-label="metric-1">Net Revenue</span>
+                <span class="notify-badge pink" data-notify-badge="metric-1">NR</span>
+              </div>
+              <div class="notify-cell-value" data-notify-value="metric-1">--</div>
+              <div class="notify-cell-meta up" data-notify-delta="metric-1">
+                <span>--</span>
+                <span data-notify-sub="metric-1">vs prev. month</span>
+              </div>
+            </article>
+            <article class="notify-cell">
+              <div class="notify-cell-top">
+                <span data-notify-label="metric-2">Readmission Rate</span>
+                <span class="notify-badge green" data-notify-badge="metric-2">RR</span>
+              </div>
+              <div class="notify-cell-value" data-notify-value="metric-2">--</div>
+              <div class="notify-cell-meta up" data-notify-delta="metric-2">
+                <span>--</span>
+                <span data-notify-sub="metric-2">vs prev. month</span>
+              </div>
+            </article>
+            <article class="notify-cell">
+              <div class="notify-cell-top">
+                <span data-notify-label="metric-3">Average LOS</span>
+                <span class="notify-badge blue" data-notify-badge="metric-3">LOS</span>
+              </div>
+              <div class="notify-cell-value" data-notify-value="metric-3">--</div>
+              <div class="notify-cell-meta down" data-notify-delta="metric-3">
+                <span>--</span>
+                <span data-notify-sub="metric-3">vs prev. month</span>
+              </div>
+            </article>
+            <article class="notify-cell">
+              <div class="notify-cell-top">
+                <span data-notify-label="metric-4">Case Mix Index</span>
+                <span class="notify-badge orange" data-notify-badge="metric-4">CMI</span>
+              </div>
+              <div class="notify-cell-value" data-notify-value="metric-4">--</div>
+              <div class="notify-cell-meta up" data-notify-delta="metric-4">
+                <span>--</span>
+                <span data-notify-sub="metric-4">vs prev. month</span>
+              </div>
+            </article>
+          </div>
+
+          <div class="notify-chart-card">
+            <div class="notify-chart-head">
+              <div>
+                <div class="notify-chart-title" data-notify-chart-title>Net Revenue</div>
+                <div class="notify-chart-value" data-notify-chart-value>--</div>
+                <div class="notify-chart-meta up" data-notify-chart-delta>
+                  <span>--</span>
+                  <span data-notify-chart-sub>vs prev. month</span>
+                </div>
+              </div>
+              <div class="notify-toggle">
+                <button class="active" type="button">Day</button>
+                <button type="button">Week</button>
+                <button type="button">Month</button>
+              </div>
+            </div>
+            <div class="notify-chart">
+              <div class="notify-chart-canvas" id="notify-chart-canvas" aria-label="Net revenue trend"></div>
+              <div class="notify-chart-axis" id="notify-chart-axis"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <div class="report-overlay" id="report-overlay" hidden>
+      <div class="report-overlay-backdrop" data-report-close></div>
+      <div class="report-overlay-card">
+        <header class="report-overlay-header">
+          <div>
+            <div class="report-overlay-title" id="report-overlay-title">System Performance Snapshot</div>
+            <div class="report-overlay-subtitle">PDF · Generated Feb 17, 2026</div>
+          </div>
+          <button class="report-overlay-close" type="button" data-report-close>Close</button>
+        </header>
+        <div class="report-overlay-body">
+          <section class="report-preview">
+            <div class="report-page">
+              <div class="report-page-header">
+                <div class="report-logo">RC</div>
+                <div>
+                  <div class="report-doc-title">Foundation for American Health Care Leadership</div>
+                  <div class="report-doc-subtitle">Promoting and Enabling Healthy Choices</div>
+                </div>
+                <div class="report-doc-meta">
+                  <div>Report ID: FACL-2004</div>
+                  <div>Location: Colorado Springs</div>
+                  <div>Date: Dec 2004</div>
+                </div>
+              </div>
+
+              <div class="report-doc-heading">Executive Summary</div>
+              <div class="report-doc-body">
+                <p>
+                  <span class="report-sentence" data-report-sentence="s1">
+                    The retreat examined the widening gap between what is possible for health and what people practice daily.
+                  </span>
+                  <span class="report-sentence" data-report-sentence="s2">
+                    Participants emphasized that healthy choices require both motivation and practical tools, not just awareness.
+                  </span>
+                </p>
+                <p>
+                  <span class="report-sentence" data-report-sentence="s3">
+                    Rising costs tied to aging and chronic conditions make behavior-focused improvements increasingly critical.
+                  </span>
+                  <span class="report-sentence" data-report-sentence="s4">
+                    The group called for accountability and transparent measures across the healthcare system.
+                  </span>
+                </p>
+                <p>
+                  <span class="report-sentence" data-report-sentence="s5">
+                    A consumer-focused value equation can enable healthier habits when supported by the right incentives.
+                  </span>
+                </p>
+              </div>
+
+              <div class="report-doc-heading">Key Themes</div>
+              <div class="report-doc-body">
+                <p>Institutions should be measurable and transparent to build trust with consumers.</p>
+                <p>Providers can partner with patients by offering decision support and actionable choices.</p>
+                <p>Government can broker information and help create a level playing field across stakeholders.</p>
+              </div>
+
+              <div class="report-footer">
+                <span>RenalCare Analytics · Confidential</span>
+                <span>Page 1 of 3</span>
+              </div>
+            </div>
+          </section>
+          <aside class="report-ai">
+            <div class="report-ai-header">
+              <div class="report-ai-title">AI Analyst</div>
+              <div class="report-ai-status" id="report-ai-status">Thinking…</div>
+            </div>
+            <div class="report-ai-messages" id="report-ai-messages"></div>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <div class="report-generator" id="report-generator" hidden>
+      <div class="report-generator-backdrop" data-report-generator-close></div>
+      <div class="report-generator-panel" role="dialog" aria-modal="true" aria-label="Report generator">
+        <header class="report-generator-header">
+          <div>
+            <div class="report-generator-title">Report Generator</div>
+            <div class="report-generator-sub">
+              Build healthcare BI reports by selecting a template and optional data packs.
+            </div>
+          </div>
+          <button class="report-generator-close" type="button" data-report-generator-close>
+            Close
+          </button>
+        </header>
+
+        <div class="report-generator-body">
+          <section class="report-generator-section">
+            <div class="report-generator-section-title">Types of reports / deliverables</div>
+            <div class="report-generator-cards">
+              <button class="report-card type" type="button" data-report-type="Health Equity Dashboards">
+                <div class="report-card-tag">Population Equity</div>
+                <div class="report-card-title">Health Equity Dashboards</div>
+                <div class="report-card-body">
+                  Disparities, SDOH gaps, access barriers, and outcomes by segment.
+                </div>
+              </button>
+              <button class="report-card type" type="button" data-report-type="Readmissions & Length of Stay">
+                <div class="report-card-tag">Clinical Utilization</div>
+                <div class="report-card-title">Readmissions &amp; Length of Stay</div>
+                <div class="report-card-body">
+                  7/30-day readmission trends, LOS drivers, DRG variance, and unit impact.
+                </div>
+              </button>
+              <button class="report-card type" type="button" data-report-type="Predictive Risk & Cost Bloomers">
+                <div class="report-card-tag">Predictive Modeling</div>
+                <div class="report-card-title">Predictive Risk &amp; Cost Bloomers</div>
+                <div class="report-card-body">
+                  High-cost outliers, avoidable spend, risk-of-return flags, and care gaps.
+                </div>
+              </button>
+              <button class="report-card type" type="button" data-report-type="Multi-Hospital Performance Pack">
+                <div class="report-card-tag">System Performance</div>
+                <div class="report-card-title">Multi-Hospital Performance Pack</div>
+                <div class="report-card-body">
+                  Quarterly benchmarks, service line rollups, and market comparisons.
+                </div>
+              </button>
+              <button class="report-card type" type="button" data-report-type="Operational Performance Reports">
+                <div class="report-card-tag">Operations</div>
+                <div class="report-card-title">Operational Performance Reports</div>
+                <div class="report-card-body">
+                  Turnaround, block time, staffing productivity, and physician utilization.
+                </div>
+              </button>
+            </div>
+          </section>
+
+          <section class="report-generator-section">
+            <div class="report-generator-section-title">What data these reports include</div>
+            <div class="report-generator-cards data">
+              <button class="report-card data" type="button" data-report-data="Equity Slices">
+                <div class="report-card-tag">Equity Slices</div>
+                <div class="report-card-title">Patient Dimensions</div>
+                <div class="report-card-body">
+                  Race/ethnicity, language, payer, geography, inpatient + ambulatory metrics.
+                </div>
+              </button>
+              <button class="report-card data" type="button" data-report-data="Clinical + Operational KPIs">
+                <div class="report-card-tag">Clinical KPIs</div>
+                <div class="report-card-title">Operational KPIs</div>
+                <div class="report-card-body">
+                  LOS, readmissions, throughput, sepsis, mortality, and utilization trends.
+                </div>
+              </button>
+              <button class="report-card data" type="button" data-report-data="Geospatial Equity">
+                <div class="report-card-tag">Geospatial</div>
+                <div class="report-card-title">Location-Based Equity</div>
+                <div class="report-card-body">
+                  Public datasets layered with patient addresses and SDOH indices.
+                </div>
+              </button>
+              <button class="report-card data" type="button" data-report-data="EHR + Integrations">
+                <div class="report-card-tag">Systems</div>
+                <div class="report-card-title">EHR + Integrations</div>
+                <div class="report-card-body">
+                  Epic data, claims, labs, scheduling, and revenue cycle feeds.
+                </div>
+              </button>
+              <button class="report-card data" type="button" data-report-data="Lab Packet">
+                <div class="report-card-tag">Labs &amp; Procedures</div>
+                <div class="report-card-title">Lab Packet</div>
+                <div class="report-card-body">
+                  Volumes, implant usage, access type, procedures, margins, outcomes.
+                </div>
+              </button>
+              <button class="report-card data" type="button" data-report-data="EHR Usage Efficiency">
+                <div class="report-card-tag">Physician Efficiency</div>
+                <div class="report-card-title">EHR Usage Analytics</div>
+                <div class="report-card-body">
+                  Pajama time, in-basket load, order entry time, and documentation burden.
+                </div>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <footer class="report-generator-summary">
+          <div>
+            <div class="report-generator-summary-title">Report setup</div>
+            <div class="report-generator-summary-line" id="report-generator-selected">
+              Select a report type to continue.
+            </div>
+            <div class="report-generator-summary-chips" id="report-generator-chips"></div>
+          </div>
+          <button class="report-generator-submit" id="report-generator-submit" type="button" disabled>
+            Generate report
+          </button>
+        </footer>
+      </div>
+    </div>
+
+    <section class="ai-panel" id="ai-panel" aria-hidden="true">
+      <div class="ai-panel-inner" role="dialog" aria-modal="true" aria-label="AI Studio">
+        <header class="ai-header">
+          <button class="ghost" id="ai-close" type="button">Close</button>
+        </header>
+
+        <section class="ai-home" id="ai-home">
+          <div class="ai-hero">
+            <h2>What can I help with?</h2>
+          </div>
+
+          <form class="ai-composer" id="ai-form">
+            <textarea
+              id="ai-message"
+              rows="1"
+              placeholder="Ask AI anything, or describe the widgets you want to generate…"
+              required
+            ></textarea>
+            <div class="ai-suggest" id="ai-suggest-home" hidden></div>
+            <div class="ai-composer-bar">
+              <div class="ai-composer-left">
+                <label class="ai-select">
+                  <span>Data</span>
+                  <select id="ai-data-select">
+                    <option value="auto">Auto</option>
+                    <option value="kpis">KPIs</option>
+                    <option value="trends">Trends</option>
+                    <option value="payerMix">Payer Mix</option>
+                    <option value="serviceLines">Service Lines</option>
+                    <option value="facilities">Facilities</option>
+                    <option value="quality">Quality</option>
+                    <option value="operations">Operations</option>
+                    <option value="revenueCycle">Revenue Cycle</option>
+                    <option value="careGaps">Care Gaps</option>
+                  </select>
+                </label>
+                <label class="ai-select">
+                  <span>Viz</span>
+                  <select id="ai-viz-select">
+                    <option value="auto">Auto</option>
+                    <option value="line">Line</option>
+                    <option value="bar">Bar</option>
+                    <option value="table">Table</option>
+                    <option value="note">Note</option>
+                  </select>
+                </label>
+              </div>
+              <div class="ai-composer-right">
+                <button class="ai-send" type="submit" aria-label="Send">
+                  <span aria-hidden="true">Send</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <div class="ai-examples">
+            <div class="ai-examples-title">Examples of queries:</div>
+            <div class="ai-chips" id="ai-chips">
+              <button class="ai-chip" type="button">Create a readmission trend widget</button>
+              <button class="ai-chip" type="button">Generate payer mix bar chart</button>
+              <button class="ai-chip" type="button">Show a facility benchmarking table</button>
+              <button class="ai-chip" type="button">Summarize risks in one paragraph</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="ai-chatkit" id="ai-chatkit" hidden>
+          <div class="chatkit-shell">
+            <div class="chatkit-root" id="chatkit-root"></div>
+            <div class="chatkit-fallback" id="chatkit-fallback">
+              ChatKit is not configured. Set `OPENAI_CHATKIT_WORKFLOW_ID` in `.env` and restart.
+            </div>
+          </div>
+        </section>
+
+        <section class="ai-chat" id="ai-chat" hidden>
+          <div class="ai-chat-surface">
+            <div class="ai-body" id="ai-body"></div>
+          </div>
+          <form class="ai-chat-form" id="ai-chat-form">
+            <div class="ai-chat-composer">
+              <div class="ai-chat-input">
+                <input
+                  type="text"
+                  id="ai-chat-message"
+                  placeholder="Ask me anything..."
+                  required
+                />
+                <div class="ai-suggest" id="ai-suggest-chat" hidden></div>
+              </div>
+              <div class="ai-chat-actions">
+                <div class="ai-chat-selects">
+                  <label class="ai-select">
+                    <span>Data</span>
+                    <select id="ai-chat-data">
+                      <option value="auto">Auto</option>
+                      <option value="kpis">KPIs</option>
+                      <option value="trends">Trends</option>
+                      <option value="payerMix">Payer Mix</option>
+                      <option value="serviceLines">Service Lines</option>
+                      <option value="facilities">Facilities</option>
+                      <option value="quality">Quality</option>
+                      <option value="operations">Operations</option>
+                      <option value="revenueCycle">Revenue Cycle</option>
+                      <option value="careGaps">Care Gaps</option>
+                    </select>
+                  </label>
+                  <label class="ai-select">
+                    <span>Viz</span>
+                    <select id="ai-chat-viz">
+                      <option value="auto">Auto</option>
+                      <option value="line">Line</option>
+                      <option value="bar">Bar</option>
+                      <option value="table">Table</option>
+                      <option value="note">Note</option>
+                    </select>
+                  </label>
+                </div>
+                <div class="ai-chat-actions-right">
+                  <button class="ai-icon" type="button">Attach</button>
+                  <button class="ai-icon" type="button">Voice</button>
+                  <button class="ai-send" type="submit">Send</button>
+                </div>
+              </div>
+            </div>
+          </form>
+          <div class="ai-chat-footer">
+            AI outputs may be inaccurate. Please validate critical information.
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <script src="script.js"></script>
+  </body>
+</html>
