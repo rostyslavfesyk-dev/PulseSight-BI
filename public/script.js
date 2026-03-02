@@ -2561,7 +2561,6 @@ const initChatKit = async () => {
     }
 
     if (chatkitFallback) chatkitFallback.hidden = true;
-    setMode("chatkit");
 
     const user = getChatKitUserId();
 
@@ -2584,6 +2583,7 @@ const initChatKit = async () => {
         }
       });
       chatkitInitialized = true;
+      setMode("chatkit");
       return true;
     };
 
