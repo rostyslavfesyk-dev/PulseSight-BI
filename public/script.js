@@ -208,6 +208,16 @@ const formatNumber = (value, digits = 1) => {
   return Number(value).toFixed(digits);
 };
 
+const formatSigned = (value, formatted) => {
+  if (value === null || value === undefined || Number.isNaN(value)) return "--";
+  return `${value >= 0 ? "+" : "-"}${formatted}`;
+};
+
+const trendDirection = (delta, lowerIsBetter = false) => {
+  const isGood = lowerIsBetter ? delta <= 0 : delta >= 0;
+  return isGood ? "up" : "down";
+};
+
 const computeDelta = (series = []) => {
   if (!Array.isArray(series) || series.length < 2) return { delta: 0, pct: 0 };
   const last = Number(series[series.length - 1]) || 0;
@@ -1106,6 +1116,27 @@ const buildList = (items = []) =>
     })
     .join("")}</ul>`;
 
+const buildDonutListMarkup = (items = []) => {
+  if (!items.length) return "";
+  return `
+    <ul class="donut-list">
+      ${items
+        .map(
+          (item) => `
+          <li>
+            <span class="donut-list-label">
+              <i class="dot ${item.type || "primary"}"></i>
+              ${item.label}
+            </span>
+            <strong class="donut-list-value">${item.value}</strong>
+          </li>
+        `
+        )
+        .join("")}
+    </ul>
+  `;
+};
+
 const buildCard = (card) => {
   const el = document.createElement("div");
   el.className = `card${card.wide ? " wide" : ""}`;
@@ -1122,7 +1153,8 @@ const buildCard = (card) => {
   } else if (card.type === "bar") {
     body = buildBarChart(card.labels, card.series, card.options || {});
   } else if (card.type === "donut") {
-    body = `${buildDonut(card.segments, card.totalLabel, card.centerLabel)}${buildList(card.list || [])}`;
+    const donutList = buildDonutListMarkup(card.list || []);
+    body = `<div class="donut-layout">${buildDonut(card.segments, card.totalLabel, card.centerLabel)}${donutList}</div>`;
   } else if (card.type === "table") {
     body = buildTable(card.columns, card.rows);
   } else if (card.type === "list") {
@@ -1133,17 +1165,17 @@ const buildCard = (card) => {
     ? `<div class="chart-footer"><div><h4>${card.footer.title}</h4><p>${card.footer.body}</p></div><button class="ghost">${card.footer.cta}</button></div>`
     : "";
   const aiSummary = buildDashboardAiSummary(card);
-  const aiBox = aiSummary
-    ? `<div class="card-ai"><div class="card-ai-title">Insight</div><p>${aiSummary}</p></div>`
-    : "";
+  const subtitle = aiSummary ? `<p class="card-subtitle">${aiSummary}</p>` : "";
 
   el.innerHTML = `
     <div class="card-header">
-      <h3>${card.title}</h3>
+      <div class="card-title">
+        <h3>${card.title}</h3>
+        ${subtitle}
+      </div>
       ${legend || headerRight}
     </div>
     ${body}
-    ${aiBox}
     ${footer}
   `;
   return el;
@@ -1165,31 +1197,36 @@ const buildExecutiveConfig = (data) => {
   const serviceLines = data.serviceLines || [];
   const revenueCycle = data.revenueCycle || {};
   const facilities = data.facilities || [];
+  const netRevenueDeltaValue = computeDelta(netRevenue).delta * 1_000_000;
+  const operatingMargin = kpis.operatingMargin ?? 0;
+  const operatingMarginDelta = operatingMargin - 4.5;
+  const losDeltaValue = computeDelta(los).delta;
+  const readmDeltaValue = computeDelta(readm).delta;
 
   const kpiItems = [
     makeKpi(
       "Net Patient Revenue",
       formatCurrency(getLatest(netRevenue) * 1_000_000),
-      `${getDeltaPct(netRevenue).toFixed(1)}% vs last month`,
-      getDeltaPct(netRevenue) >= 0 ? "up" : "down"
+      `${formatSigned(netRevenueDeltaValue, formatCurrency(Math.abs(netRevenueDeltaValue), true))} vs last month`,
+      trendDirection(netRevenueDeltaValue)
     ),
     makeKpi(
       "Operating Margin",
-      `${kpis.operatingMargin ?? 0}%`,
-      `${(kpis.operatingMargin ?? 0) > 4 ? "+" : ""}${(kpis.operatingMargin ?? 0) - 4.5}% vs target`,
-      (kpis.operatingMargin ?? 0) >= 4.5 ? "up" : "down"
+      `${formatNumber(operatingMargin, 1)}%`,
+      `${formatSigned(operatingMarginDelta, formatNumber(Math.abs(operatingMarginDelta), 3))}% vs target`,
+      trendDirection(operatingMarginDelta)
     ),
     makeKpi(
       "Average LOS",
       `${getLatest(los).toFixed(1)} days`,
-      `${getDeltaPct(los).toFixed(1)}% vs last month`,
-      getDeltaPct(los) <= 0 ? "up" : "down"
+      `${formatSigned(losDeltaValue, formatNumber(Math.abs(losDeltaValue), 1))} days vs last month`,
+      "down"
     ),
     makeKpi(
       "Readmission Rate",
       `${getLatest(readm).toFixed(1)}%`,
-      `${getDeltaPct(readm).toFixed(1)}% vs last month`,
-      getDeltaPct(readm) <= 0 ? "up" : "down"
+      `${formatSigned(readmDeltaValue, formatNumber(Math.abs(readmDeltaValue), 1))}% vs last month`,
+      trendDirection(readmDeltaValue, true)
     )
   ];
 
