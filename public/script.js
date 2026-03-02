@@ -1134,7 +1134,7 @@ const buildCard = (card) => {
     : "";
   const aiSummary = buildDashboardAiSummary(card);
   const aiBox = aiSummary
-    ? `<div class="card-ai"><div class="card-ai-title">AI Insight</div><p>${aiSummary}</p></div>`
+    ? `<div class="card-ai"><div class="card-ai-title">Insight</div><p>${aiSummary}</p></div>`
     : "";
 
   el.innerHTML = `
