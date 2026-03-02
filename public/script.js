@@ -2246,6 +2246,8 @@ if (window.lucide && window.lucide.createIcons) {
   });
 }
 
+initChatKit();
+
 if (notifyToggle && notifyPopover) {
   const closeNotify = () => {
     notifyPopover.hidden = true;
