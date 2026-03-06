@@ -75,14 +75,18 @@
             </div>
           </div>
           <div class="page-actions">
-            <button class="chip" type="button">Oct 18 - Nov 18</button>
-            <button class="chip icon-only" type="button" aria-label="Filter">
-              <i data-lucide="filter"></i>
+            <button class="chip" type="button">
+              <i data-lucide="calendar"></i>
+              Oct 18 – Nov 18
             </button>
-            <button class="chip icon-only" type="button" aria-label="Export">
-              <i data-lucide="download"></i>
+            <button class="chip chip-select" type="button">
+              Monthly
+              <i data-lucide="chevron-down"></i>
             </button>
-            <button class="chip manage-data" id="manage-data" type="button">Manage data</button>
+            <button class="chip" type="button">
+              <i data-lucide="list-filter"></i>
+              Filter
+            </button>
           </div>
         </section>
 
@@ -127,114 +131,6 @@
       </div>
     </div>
 
-    <div class="data-manager" id="data-manager" hidden>
-      <div class="data-manager-backdrop" data-data-close></div>
-      <div class="data-manager-panel" role="dialog" aria-modal="true" aria-label="Manage data">
-        <header class="data-manager-header">
-          <div>
-            <div class="data-manager-title">Manage data</div>
-            <div class="data-manager-sub">Connect sources, schedule refreshes, and audit data quality.</div>
-          </div>
-          <button class="data-manager-close" type="button" data-data-close aria-label="Close data manager">×</button>
-        </header>
-        <section class="data-manager-body">
-          <aside class="data-manager-sidebar">
-            <div class="data-manager-section-title">Connected sources</div>
-            <div class="data-manager-card">
-              <div class="data-manager-card-top">
-                <div class="data-manager-label">Primary EHR</div>
-                <button class="data-manager-action primary" type="button">Import from Epic</button>
-              </div>
-              <div class="data-manager-title-sm">Epic</div>
-              <div class="data-manager-meta">
-                <span>Last sync: 2 hours ago</span>
-                <span>12 tables</span>
-              </div>
-            </div>
-            <div class="data-manager-card">
-              <div class="data-manager-card-top">
-                <div class="data-manager-label">Claims & Payers</div>
-                <button class="data-manager-action" type="button">Manage feeds</button>
-              </div>
-              <div class="data-manager-title-sm">Clearinghouse</div>
-              <div class="data-manager-meta">
-                <span>Next refresh: Today</span>
-                <span>6:00 PM</span>
-              </div>
-            </div>
-            <div class="data-manager-card">
-              <div class="data-manager-card-top">
-                <div class="data-manager-label">Ops Systems</div>
-                <button class="data-manager-action" type="button">Configure</button>
-              </div>
-              <div class="data-manager-title-sm">Staffing + Bed Flow</div>
-              <div class="data-manager-meta">
-                <span>Active sources</span>
-                <span>4 feeds</span>
-              </div>
-            </div>
-
-            <div class="data-manager-section-title">Available connectors</div>
-            <div class="data-connector">
-              <span>Lab systems</span>
-              <button class="data-manager-action ghost" type="button">Connect</button>
-            </div>
-            <div class="data-connector">
-              <span>Scheduling</span>
-              <button class="data-manager-action ghost" type="button">Connect</button>
-            </div>
-            <div class="data-connector">
-              <span>Patient surveys</span>
-              <button class="data-manager-action ghost" type="button">Connect</button>
-            </div>
-          </aside>
-
-          <main class="data-manager-canvas">
-            <div class="data-manager-tabs">
-              <button class="data-tab active" type="button">Node map</button>
-              <button class="data-tab" type="button">Sequence</button>
-              <div class="data-ai-pill">AI Applied · Flow optimized</div>
-            </div>
-            <div class="data-flow-canvas" id="data-flow-canvas">
-              <div class="data-flow-stage" id="data-flow-stage" data-x="0" data-y="0">
-                <svg class="data-flow-lines" viewBox="0 0 1200 700" preserveAspectRatio="none" aria-hidden="true">
-                  <path d="M320 200 C420 200 440 200 500 200" />
-                  <path d="M320 430 C420 430 440 430 500 430" />
-                  <path d="M700 300 C800 300 820 170 900 170" />
-                  <path d="M700 340 C800 340 820 520 900 520" />
-                </svg>
-
-                <div class="flow-node" style="left: 100px; top: 150px;">
-                  <div class="flow-node-title">Epic EHR</div>
-                  <div class="flow-node-meta">ADT, encounters, meds</div>
-                  <span class="flow-node-tag">Inbound</span>
-                </div>
-                <div class="flow-node" style="left: 100px; top: 380px;">
-                  <div class="flow-node-title">Clearinghouse</div>
-                  <div class="flow-node-meta">Claims + remits</div>
-                  <span class="flow-node-tag">Inbound</span>
-                </div>
-                <div class="flow-node primary" style="left: 500px; top: 260px;">
-                  <div class="flow-node-title">Enterprise Data Lake</div>
-                  <div class="flow-node-meta">ETL · Normalization · QA</div>
-                  <span class="flow-node-tag ok">Healthy</span>
-                </div>
-                <div class="flow-node" style="left: 900px; top: 110px;">
-                  <div class="flow-node-title">BI Dashboards</div>
-                  <div class="flow-node-meta">Executive + Ops</div>
-                  <span class="flow-node-tag">Outbound</span>
-                </div>
-                <div class="flow-node" style="left: 900px; top: 460px;">
-                  <div class="flow-node-title">Quality Registry</div>
-                  <div class="flow-node-meta">Weekly extracts</div>
-                  <span class="flow-node-tag">Outbound</span>
-                </div>
-              </div>
-            </div>
-          </main>
-        </section>
-      </div>
-    </div>
 
     <div class="action-dock" id="action-dock">
       <button class="dock-btn reports" id="reports-toggle" type="button">
@@ -247,18 +143,23 @@
         </span>
         Overall score
       </button>
+      <button class="dock-btn alerts" id="alerts-toggle" type="button" aria-expanded="false">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        Alerts
+        <span class="dock-count alerts-badge" id="alerts-badge" hidden>0</span>
+      </button>
       <button class="dock-btn ai" id="ai-fab" type="button">
         Chat
       </button>
       <div class="reports-popover" id="reports-popover" hidden>
-        <section class="reports-panel">
-          <header class="reports-header">
-            <div>
-              <div class="reports-title">Reports</div>
-              <div class="reports-sub">Quick actions and recent exports</div>
-            </div>
-            <button class="reports-close" type="button" aria-label="Close reports">×</button>
-          </header>
+        <div class="pop-head">
+          <div>
+            <div class="pop-head-title">Reports</div>
+            <div class="pop-head-sub">Quick actions and recent exports</div>
+          </div>
+          <button class="pop-head-close reports-close" type="button" aria-label="Close reports">×</button>
+        </div>
+        <div class="pop-body reports-panel">
           <div class="reports-actions">
             <button class="reports-action primary" id="report-generator-open" type="button">
               Generate New Report
@@ -298,10 +199,16 @@
               </div>
             </div>
           </div>
-        </section>
+        </div>
       </div>
       <div class="notify-popover" id="notify-popover" hidden>
-        <section class="notify-panel">
+        <div class="pop-head">
+          <div>
+            <div class="pop-head-title">Overall Score</div>
+            <div class="pop-head-sub">Key performance indicators</div>
+          </div>
+        </div>
+        <div class="pop-body notify-panel">
           <div class="notify-metrics">
             <article class="notify-cell">
               <div class="notify-cell-top">
@@ -370,7 +277,18 @@
               <div class="notify-chart-axis" id="notify-chart-axis"></div>
             </div>
           </div>
-        </section>
+        </div>
+      </div>
+      <div class="alerts-popover" id="alerts-popover" hidden>
+        <div class="pop-head">
+          <div>
+            <div class="pop-head-title">Smart Alerts</div>
+            <div class="pop-head-sub">AI-predicted trends &amp; opportunities</div>
+          </div>
+        </div>
+        <div class="pop-body alerts-panel">
+          <div class="alerts-list" id="alerts-list"></div>
+        </div>
       </div>
     </div>
 

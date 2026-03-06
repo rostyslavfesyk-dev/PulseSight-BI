@@ -86,6 +86,10 @@ const notifyPopover = document.getElementById("notify-popover");
 const reportsToggle = document.getElementById("reports-toggle");
 const reportsPopover = document.getElementById("reports-popover");
 const actionDock = document.getElementById("action-dock");
+const alertsToggle = document.getElementById("alerts-toggle");
+const alertsPopover = document.getElementById("alerts-popover");
+const alertsList = document.getElementById("alerts-list");
+const alertsBadge = document.getElementById("alerts-badge");
 const dashboardKpis = document.getElementById("dashboard-kpis");
 const dashboardGrid = document.getElementById("dashboard-grid");
 const modeButtons = document.querySelectorAll("[data-dashboard-mode]");
@@ -95,10 +99,6 @@ const customQueryHint = document.getElementById("custom-query-hint");
 const addWidgetButton = document.getElementById("add-widget");
 const widgetPicker = document.getElementById("widget-picker");
 const widgetPickerGrid = document.getElementById("widget-picker-grid");
-const manageDataButton = document.getElementById("manage-data");
-const dataManager = document.getElementById("data-manager");
-const dataFlowCanvas = document.getElementById("data-flow-canvas");
-const dataFlowStage = document.getElementById("data-flow-stage");
 const reportOverlay = document.getElementById("report-overlay");
 const reportOverlayTitle = document.getElementById("report-overlay-title");
 const reportAiMessages = document.getElementById("report-ai-messages");
@@ -126,6 +126,7 @@ let chatkitEnabled = false;
 let chatkitInitAttempted = false;
 
 let dataStore = null;
+const chartRegistry = {}; // keyed by chartId, stores scrubber data for line charts
 let currentDashboardMode = "executive";
 let currentDashboardConfig = null;
 let reportTimers = [];
@@ -826,6 +827,129 @@ const updateNotifyPanel = () => {
   buildNotifyChart(months, netRevenue);
 };
 
+const generateSmartAlerts = (data) => {
+  if (!data) return [];
+  const alerts = [];
+
+  // Quality metrics vs targets
+  const quality = data.quality || [];
+  quality.forEach((q) => {
+    const name = (q.metric || "").toLowerCase();
+    const lowerIsBetter = name.includes("falls") || name.includes("clabsi") || name.includes("mortality") || name.includes("infection");
+    const isBad = lowerIsBetter ? q.value > q.target : q.value < q.target;
+    if (!isBad) return;
+    const isSafety = name.includes("falls") || name.includes("clabsi") || name.includes("mortality");
+    alerts.push({
+      severity: isSafety ? "critical" : "warning",
+      area: "Quality & Safety",
+      title: `${q.metric} ${lowerIsBetter ? "Above" : "Below"} Target`,
+      body: `Current ${q.value} vs ${q.target} target. Immediate review recommended.`,
+      role: "CMO",
+      time: "Today"
+    });
+  });
+
+  // Care gaps trending upward
+  const careGaps = data.careGaps || [];
+  careGaps.filter((g) => g.trend === "up").forEach((g) => {
+    const added = (g.members || 0) - (g.previousMembers || 0);
+    alerts.push({
+      severity: "warning",
+      area: "Population Health",
+      title: `${g.gap} Gap Widening`,
+      body: `${g.members} members at risk — up ${added} from prior period. Outreach campaign recommended.`,
+      role: "CNO",
+      time: "Today"
+    });
+  });
+
+  // Facilities with negative margin
+  const facilities = data.facilities || [];
+  facilities.filter((f) => f.margin < 0).forEach((f) => {
+    alerts.push({
+      severity: "critical",
+      area: "Facilities",
+      title: `${f.name} Margin Negative`,
+      body: `Operating margin at ${f.margin}%. Cost structure review required.`,
+      role: "CFO",
+      time: "This week"
+    });
+  });
+
+  // Denial rate improving → opportunity
+  const rc = data.revenueCycle || {};
+  if (rc.denialRate != null && rc.previous?.denialRate != null) {
+    const improvement = rc.previous.denialRate - rc.denialRate;
+    if (improvement > 0.3) {
+      alerts.push({
+        severity: "opportunity",
+        area: "Revenue Cycle",
+        title: "Denial Rate Improving",
+        body: `Down ${improvement.toFixed(1)}% from prior period to ${rc.denialRate}%. First-pass yield also up ${rc.firstPassYield - rc.previous.firstPassYield}%.`,
+        role: "CFO",
+        time: "This week"
+      });
+    }
+  }
+
+  // ED wait time improving → opportunity
+  const ops = data.operations || {};
+  if (ops.edWaitTimeMinutes != null && ops.previous?.edWaitTimeMinutes != null) {
+    const improvement = ops.previous.edWaitTimeMinutes - ops.edWaitTimeMinutes;
+    if (improvement >= 3) {
+      alerts.push({
+        severity: "opportunity",
+        area: "Operations",
+        title: "ED Wait Times Improving",
+        body: `Down ${improvement} min vs prior period (${ops.previous.edWaitTimeMinutes} → ${ops.edWaitTimeMinutes} min). Bed turnover rate also improved.`,
+        role: "COO",
+        time: "This week"
+      });
+    }
+  }
+
+  // Days in A/R above target
+  if (rc.daysInAr != null && rc.targets?.daysInAr != null && rc.daysInAr > rc.targets.daysInAr) {
+    const excess = rc.daysInAr - rc.targets.daysInAr;
+    alerts.push({
+      severity: "info",
+      area: "Revenue Cycle",
+      title: "A/R Days Above Target",
+      body: `${rc.daysInAr} days vs ${rc.targets.daysInAr}-day target — ${excess} days over. Focus on clean claim submission.`,
+      role: "CFO",
+      time: "3 days ago"
+    });
+  }
+
+  // Sort: critical → warning → opportunity → info
+  const order = { critical: 0, warning: 1, opportunity: 2, info: 3 };
+  return alerts.sort((a, b) => (order[a.severity] ?? 4) - (order[b.severity] ?? 4));
+};
+
+const renderSmartAlerts = (alerts) => {
+  if (!alertsList || !alertsBadge) return;
+  alertsBadge.hidden = false;
+  alertsBadge.textContent = String(alerts.length);
+  if (!alerts.length) {
+    alertsList.innerHTML = `<div style="text-align:center;padding:24px 0;color:var(--muted);font-size:13px;">All clear — no alerts at this time.</div>`;
+    return;
+  }
+  alertsList.innerHTML = alerts.map((a) => `
+    <div class="alert-item alert-item--${a.severity}">
+      <span class="alert-dot"></span>
+      <div class="alert-content">
+        <div class="alert-meta">
+          <span class="alert-area">${a.area}</span>
+          <span class="alert-role-tag">${a.role}</span>
+        </div>
+        <div class="alert-title">${a.title}</div>
+        <div class="alert-body">${a.body}</div>
+        <div class="alert-time">${a.time}</div>
+      </div>
+    </div>
+  `).join("");
+};
+
 const getLatest = (series = []) => series[series.length - 1] ?? 0;
 const getPrev = (series = []) => series[series.length - 2] ?? series[series.length - 1] ?? 0;
 const getDeltaPct = (series = []) => {
@@ -892,7 +1016,8 @@ const buildDashboardAiSummary = (card = {}) => {
     const maxVal = Math.max(...series);
     const maxIdx = series.indexOf(maxVal);
     const topLabel = labels[maxIdx] || "Top category";
-    return `${title} compares ${labels.length} categories. ${topLabel} leads at ${formatCompactNumber(maxVal)}.`;
+    const suffix = (card.options && card.options.suffix) || "";
+    return `${title} compares ${labels.length} categories. ${topLabel} leads at ${formatCompactNumber(maxVal)}${suffix}.`;
   }
   if (card.type === "donut") {
     const segments = card.segments || [];
@@ -903,7 +1028,7 @@ const buildDashboardAiSummary = (card = {}) => {
     const maxIdx = values.indexOf(maxVal);
     const topLabel = segments[maxIdx]?.label || "Top segment";
     const share = Math.round((maxVal / total) * 100);
-    return `${title} is led by ${topLabel} at ${formatCompactNumber(maxVal)} (${share}% share).`;
+    return `${title} is led by ${topLabel} at ${share}% share.`;
   }
   if (card.type === "table") {
     const rows = card.rows || [];
@@ -944,16 +1069,53 @@ const renderKpis = (kpis = []) => {
 };
 
 const buildLineSvg = (labels, series, options = {}) => {
-  const width = 640;
-  const height = 220;
-  const chartPad = { top: 20, right: 20, bottom: 30, left: 20 };
-  const innerW = width - chartPad.left - chartPad.right;
-  const innerH = height - chartPad.top - chartPad.bottom;
-  const values = Array.isArray(series) && series.length
+  const svgW = 640;
+  const svgH = 200;
+  const padTop = 8;
+  const padBottom = 4;
+  const innerH = svgH - padTop - padBottom;
+
+  const rawValues = Array.isArray(series) && series.length
     ? series.map((v) => Number(v) || 0)
     : [0];
-  const rawMax = Math.max(...values);
-  const rawMin = Math.min(...values);
+  const rawLabels = Array.isArray(labels) ? labels : [];
+
+  // Interpolate sparse data to a denser series for realistic point density
+  const DENSE_TARGET = 24;
+  let denseValues = rawValues;
+  let originalPositions = rawValues.map((_, i) => i);
+  if (rawValues.length >= 2 && rawValues.length < DENSE_TARGET) {
+    const segments = rawValues.length - 1;
+    const stepsPerSeg = Math.round((DENSE_TARGET - 1) / segments);
+    denseValues = [];
+    originalPositions = [0];
+    for (let i = 0; i < segments; i++) {
+      for (let j = 0; j < stepsPerSeg; j++) {
+        const t = j / stepsPerSeg;
+        denseValues.push(rawValues[i] + (rawValues[i + 1] - rawValues[i]) * t);
+      }
+      originalPositions.push(denseValues.length);
+    }
+    denseValues.push(rawValues[rawValues.length - 1]);
+
+    // Add realistic micro-fluctuations to interpolated (non-original) points
+    const dataSpan = (Math.max(...rawValues) - Math.min(...rawValues)) || 1;
+    const noiseAmp = dataSpan * 0.055;
+    const originalSet = new Set(originalPositions);
+    // Deterministic noise: stable per data set, uses index + data fingerprint as seed
+    const seed = rawValues.reduce((s, v, i) => s + v * (i + 1), 0);
+    const noise = (i) => {
+      const x = Math.sin(i * 127.1 + seed * 0.01) * 43758.5453;
+      return (x - Math.floor(x)) * 2 - 1;
+    };
+    denseValues = denseValues.map((v, i) => originalSet.has(i) ? v : v + noise(i) * noiseAmp);
+  }
+
+  const values = denseValues;
+  const count = Math.max(values.length, 1);
+
+  const rawMax = Math.max(...rawValues);
+  const rawMin = Math.min(...rawValues);
   const safeMax = Number.isFinite(rawMax) ? rawMax : 1;
   const safeMin = Number.isFinite(rawMin) ? rawMin : 0;
   const span = safeMax - safeMin || 1;
@@ -961,9 +1123,10 @@ const buildLineSvg = (labels, series, options = {}) => {
   const max = safeMax + yPad;
   const min = safeMin - yPad;
   const range = max - min || 1;
-  const count = Math.max(values.length, 1);
-  const scaleX = (idx) => chartPad.left + (idx / (count - 1 || 1)) * innerW;
-  const scaleY = (val) => chartPad.top + innerH - ((val - min) / range) * innerH;
+
+  const scaleX = (idx) => (idx / (count - 1 || 1)) * svgW;
+  const scaleY = (val) => padTop + innerH - ((val - min) / range) * innerH;
+
   const defaultYFormatter = (val) => {
     const abs = Math.abs(val);
     if (abs >= 100) return Number(val).toFixed(0);
@@ -972,11 +1135,14 @@ const buildLineSvg = (labels, series, options = {}) => {
   };
   const yFormatter = options.yFormatter || defaultYFormatter;
   const xFormatter = options.xFormatter || ((label) => `${label ?? ""}`);
-  const points = values.map((v, idx) => `${scaleX(idx)} ${scaleY(v)}`).join(" ");
-  const area =
-    `M${chartPad.left} ${chartPad.top + innerH} ` +
-    values.map((v, idx) => `L${scaleX(idx)} ${scaleY(v)}`).join(" ") +
-    ` L${chartPad.left + innerW} ${chartPad.top + innerH} Z`;
+
+  const pts = values.map((v, idx) => [scaleX(idx), scaleY(v)]);
+
+  // Straight line segments between data points (realistic, matches reference style)
+  const linePath = 'M ' + pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ');
+  const bottomY = padTop + innerH;
+  const areaPath = `${linePath} L ${scaleX(count - 1).toFixed(1)},${bottomY} L 0,${bottomY} Z`;
+
   const gradId = `dash-line-${Math.random().toString(36).slice(2, 8)}`;
   const lineColor = options.lineColor || "#2563eb";
   const fillColor = options.fillColor || "#2563eb";
@@ -984,94 +1150,160 @@ const buildLineSvg = (labels, series, options = {}) => {
   const target = options.targetSeries || null;
   let targetPath = "";
   if (Array.isArray(target) && target.length) {
-    const tvalues = target.map((v) => Number(v) || 0);
-    const tpoints = tvalues.map((v, idx) => `${scaleX(idx)} ${scaleY(v)}`).join(" ");
-    targetPath = `<polyline fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="6 6" points="${tpoints}" />`;
+    const tpts = target.map((v, idx) => [scaleX(idx), scaleY(Number(v) || 0)]);
+    const tPath = 'M ' + tpts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ');
+    targetPath = `<path d="${tPath}" fill="none" stroke="#ef4444" stroke-width="2" stroke-dasharray="6 6" />`;
   }
 
-  const tickValues = [max, min + range / 2, min];
-  const tickLabels = tickValues.map((val) => yFormatter(val));
-  const yTicks = tickValues
-    .map(
-      (val, idx) =>
-        `<g class="line-axis-tick">
-          <line class="line-axis-line" x1="${chartPad.left}" y1="${scaleY(val)}" x2="${
-          chartPad.left + innerW
-        }" y2="${scaleY(val)}" />
-          <text class="line-axis-y" x="2" y="${scaleY(val)}" dominant-baseline="middle">${
-          tickLabels[idx]
-        }</text>
-        </g>`
-    )
-    .join("");
+  // 5 horizontal grid lines + vertical lines at original data positions
+  const gridCount = 5;
+  const gridSvgLines = [];
+  const yLabelItems = [];
+  for (let i = 0; i < gridCount; i++) {
+    const val = max - (range / (gridCount - 1)) * i;
+    const y = scaleY(val).toFixed(1);
+    const pct = (scaleY(val) / svgH * 100).toFixed(1);
+    gridSvgLines.push(`<line x1="0" y1="${y}" x2="${svgW}" y2="${y}" stroke="#eaecf0" stroke-width="1" />`);
+    yLabelItems.push(`<span style="top:${pct}%">${yFormatter(val)}</span>`);
+  }
+  const vGridLines = originalPositions.map(pos => {
+    const x = scaleX(pos).toFixed(1);
+    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eaecf0" stroke-width="1" />`;
+  }).join('');
 
-  const labelCount = labels.length;
-  const xIndices = labelCount <= 3
-    ? Array.from({ length: labelCount }, (_, i) => i)
-    : [0, Math.floor((labelCount - 1) / 2), labelCount - 1];
-  const xTicks = xIndices
-    .map(
-      (idx) =>
-        `<text class="line-axis-x" x="${scaleX(idx)}" y="${height - 6}" text-anchor="middle">${xFormatter(
-          labels[idx]
-        )}</text>`
-    )
-    .join("");
+  // HTML dots layered over SVG — perfect circles unaffected by preserveAspectRatio="none"
+  const dotsHtml = pts.map(([x, y]) => {
+    const xPct = (x / svgW * 100).toFixed(2);
+    const yPct = (y / svgH * 100).toFixed(2);
+    return `<span class="chart-dot" style="left:${xPct}%;top:${yPct}%;border-color:${lineColor}"></span>`;
+  }).join('');
+
+  // X labels: absolutely positioned at each original data point
+  const xLabelHtml = originalPositions.map((pos, i) => {
+    const xPct = (scaleX(pos) / svgW * 100).toFixed(2);
+    const label = rawLabels[i] != null ? xFormatter(rawLabels[i]) : '';
+    if (i === 0) return `<span style="position:absolute;left:0">${label}</span>`;
+    if (i === originalPositions.length - 1) return `<span style="position:absolute;right:0">${label}</span>`;
+    return `<span style="position:absolute;left:${xPct}%;transform:translateX(-50%)">${label}</span>`;
+  }).join('');
+
+  // Register scrubber data so attachChartScrubber can access it by ID
+  const chartId = `chart-${Math.random().toString(36).slice(2, 8)}`;
+  chartRegistry[chartId] = {
+    pcts: pts.map(([x, y]) => [+(x / svgW * 100).toFixed(2), +(y / svgH * 100).toFixed(2)]),
+    values: denseValues,
+    labels: rawLabels,
+    orig: originalPositions,
+    color: lineColor,
+  };
 
   return `
-    <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" aria-label="Line chart">
-      <defs>
-        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="${fillColor}" stop-opacity="0.4" />
-          <stop offset="100%" stop-color="${fillColor}" stop-opacity="0" />
-        </linearGradient>
-      </defs>
-      <g class="line-axis">
-        ${yTicks}
-        ${xTicks}
-      </g>
-      <path d="${area}" fill="url(#${gradId})" />
-      <polyline fill="none" stroke="${lineColor}" stroke-width="3" points="${points}" />
-      ${targetPath}
-    </svg>
-  `;
-};
-
-const buildBarChart = (labels = [], series = [], options = {}) => {
-  const max = Math.max(...series.map((v) => Number(v) || 0), 1);
-  const formatter =
-    options.valueFormatter ||
-    ((value) => `${value}${options.suffix ? options.suffix : ""}`);
-  return `
-    <div class="bar-chart">
-      ${labels
-        .map((label, idx) => {
-          const value = Number(series[idx]) || 0;
-          const pct = Math.round((value / max) * 100);
-          return `
-            <div class="bar" style="--value: ${pct}%">
-              <span>${label}</span>
-              <strong>${formatter(value, idx)}</strong>
-            </div>
-          `;
-        })
-        .join("")}
+    <div class="chart-wrap">
+      <div class="chart-y-labels" style="height:${svgH}px">${yLabelItems.join('')}</div>
+      <div class="chart-plot">
+        <div class="chart-canvas" data-chart-id="${chartId}">
+          <svg viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-label="Line chart">
+            <defs>
+              <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${fillColor}" stop-opacity="0.1" />
+                <stop offset="100%" stop-color="${fillColor}" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            ${gridSvgLines.join('')}
+            ${vGridLines}
+            <path d="${areaPath}" fill="url(#${gradId})" />
+            <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            ${targetPath}
+          </svg>
+          <div class="chart-dots-layer">${dotsHtml}</div>
+        </div>
+        <div class="chart-x-labels">${xLabelHtml}</div>
+      </div>
     </div>
   `;
 };
 
+const buildBarChart = (labels = [], series = [], options = {}) => {
+  const paired = labels.map((label, i) => ({ label, val: Number(series[i]) || 0 }));
+  paired.sort((a, b) => b.val - a.val);
+  const sortedLabels = paired.map((p) => p.label);
+  const vals = paired.map((p) => p.val);
+  labels = sortedLabels;
+  const max = Math.max(...vals, 1);
+  const formatter = options.valueFormatter || ((v) => `${v}${options.suffix || ""}`);
+
+  // Single muted accent color for all bars
+  const palette = ["var(--accent)"];
+
+  // Vertical grid lines at 25%, 50%, 75% of track width
+  const gridLines = [25, 50, 75, 100].map(p =>
+    `<div class="hbar-vline" style="left:${p}%"></div>`
+  ).join("");
+
+  // X-axis tick labels using actual values at each grid position
+  const xTicks = [0, 25, 50, 75, 100].map((p, i) => {
+    const rawVal = (max * p) / 100;
+    const label = p === 0 ? "0" : formatter(rawVal, 0).replace(/\.0+(%|$)/, "$1");
+    const pos = i === 0 ? "left:0" : i === 4 ? "right:0" : `left:${p}%;transform:translateX(-50%)`;
+    return `<span style="position:absolute;${pos}">${label}</span>`;
+  }).join("");
+
+  const bars = labels.map((label, idx) => {
+    const value = vals[idx];
+    const widthPct = ((value / max) * 100).toFixed(2);
+    const color = palette[idx % palette.length];
+    return `
+      <div class="hbar-row">
+        <div class="hbar-meta">
+          <span class="hbar-label">${label}</span>
+          <span class="hbar-val">${formatter(value, idx)}</span>
+        </div>
+        <div class="hbar-track">
+          <div class="hbar-fill" style="width:${widthPct}%;background:${color}"></div>
+        </div>
+      </div>`;
+  }).join("");
+
+  return `
+    <div class="hbar-chart">
+      <div class="hbar-body">
+        <div class="hbar-vlines" aria-hidden="true">${gridLines}</div>
+        <div class="hbar-rows">${bars}</div>
+      </div>
+      <div class="hbar-xaxis">${xTicks}</div>
+    </div>`;
+};
+
 const buildDonut = (segments = [], totalLabel = "", centerLabel = "discharges") => {
-  const r = 70;
+  const r = 68;
+  const sw = 14; // ring stroke width
   const circumference = 2 * Math.PI * r;
   let offset = 0;
+  // Match legend dot colors: primary, secondary, accent, neutral
   const colors = ["var(--accent)", "#60a5fa", "var(--warm)", "#94a3b8"];
-  const segs = segments.map((seg, idx) => {
+  const segs = [];
+  const dividers = [];
+
+  const addDivider = (angle) => {
+    const inner = r - sw / 2 - 1;
+    const outer = r + sw / 2 + 1;
+    const x1 = (100 + inner * Math.cos(angle)).toFixed(2);
+    const y1 = (100 + inner * Math.sin(angle)).toFixed(2);
+    const x2 = (100 + outer * Math.cos(angle)).toFixed(2);
+    const y2 = (100 + outer * Math.sin(angle)).toFixed(2);
+    dividers.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="white" stroke-width="4" stroke-linecap="butt" />`);
+  };
+
+  segments.forEach((seg, idx) => {
     const value = Number(seg.value) || 0;
     const pct = value / 100;
-    const dash = `${pct * circumference} ${circumference}`;
+    const segLen = pct * circumference;
+    const dash = `${segLen} ${circumference}`;
     const style = `stroke:${colors[idx % colors.length]}; stroke-dasharray:${dash}; stroke-dashoffset:${-offset};`;
-    offset += pct * circumference;
-    return `<circle class="donut-seg" cx="100" cy="100" r="${r}" style="${style}" />`;
+    segs.push(`<circle class="donut-seg" cx="100" cy="100" r="${r}" style="${style}" />`);
+    // Divider at the start of every segment (angle=0 for idx=0 gives the top divider)
+    addDivider((offset / circumference) * 2 * Math.PI);
+    offset += segLen;
   });
 
   return `
@@ -1079,6 +1311,7 @@ const buildDonut = (segments = [], totalLabel = "", centerLabel = "discharges") 
       <svg viewBox="0 0 200 200" aria-label="Donut chart">
         <circle class="donut-base" cx="100" cy="100" r="${r}" />
         ${segs.join("")}
+        ${dividers.join("")}
       </svg>
       <div class="donut-center">
         <strong>${totalLabel}</strong>
@@ -1116,32 +1349,160 @@ const buildList = (items = []) =>
     })
     .join("")}</ul>`;
 
-const buildDonutListMarkup = (items = []) => {
-  if (!items.length) return "";
+const buildDonutListMarkup = (items = [], header = null) => {
+  if (!items.length && !header) return "";
+  const renderTrend = (trend) => {
+    if (trend == null) return "";
+    const up = trend >= 0;
+    const arrow = up ? "M5 1L9 8H1L5 1Z" : "M5 8L1 1H9L5 8Z";
+    return `<span class="donut-stat-trend ${up ? "up" : "down"}"><svg width="8" height="8" viewBox="0 0 10 10" fill="none"><path d="${arrow}" fill="currentColor"/></svg>${Math.abs(trend).toFixed(1)}%</span>`;
+  };
+  const renderStat = (s) => `
+    <div class="donut-stat">
+      <span class="donut-stat-label">${s.label}</span>
+      <div class="donut-stat-row">
+        <strong class="donut-stat-value">${s.value}</strong>
+        ${renderTrend(s.trend)}
+      </div>
+    </div>`;
+  const stats = header ? (Array.isArray(header) ? header : [header]) : [];
+  const headerHtml = stats.length ? `<div class="donut-list-header">${stats.map(renderStat).join("")}</div>` : "";
   return `
-    <ul class="donut-list">
-      ${items
-        .map(
-          (item) => `
+    <div class="donut-list-wrap">
+      ${headerHtml}
+      <ul class="donut-list">
+        ${items.map((item) => `
           <li>
             <span class="donut-list-label">
               <i class="dot ${item.type || "primary"}"></i>
               ${item.label}
             </span>
             <strong class="donut-list-value">${item.value}</strong>
-          </li>
-        `
-        )
-        .join("")}
-    </ul>
+          </li>`).join("")}
+      </ul>
+    </div>
   `;
+};
+
+const attachChartScrubber = (canvas) => {
+  const data = chartRegistry[canvas.dataset.chartId];
+  if (!data || !data.pcts.length) return;
+  const { pcts, values, labels, orig, color } = data;
+
+  // Snap-to-nearest label helper
+  const labelFor = (denseIdx) => {
+    let best = 0, minD = Infinity;
+    orig.forEach((pos, i) => { const d = Math.abs(pos - denseIdx); if (d < minD) { minD = d; best = i; } });
+    return labels[best] || '';
+  };
+
+  // Crosshair vertical line
+  const crosshair = document.createElement('div');
+  crosshair.className = 'chart-crosshair';
+  canvas.appendChild(crosshair);
+
+  // Tooltip card
+  const tooltip = document.createElement('div');
+  tooltip.className = 'chart-tooltip';
+  tooltip.innerHTML = '<div class="chart-tooltip-label"></div><div class="chart-tooltip-value"></div>';
+  canvas.appendChild(tooltip);
+
+  const dots = canvas.querySelectorAll('.chart-dot');
+  let lastIdx = -1;
+
+  canvas.addEventListener('mousemove', (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const xRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+
+    // Find nearest point by x percentage
+    let idx = 0, minD = Infinity;
+    pcts.forEach(([xp], i) => { const d = Math.abs(xp / 100 - xRatio); if (d < minD) { minD = d; idx = i; } });
+    if (idx === lastIdx) return;
+    lastIdx = idx;
+
+    const [xPct, yPct] = pcts[idx];
+
+    // Crosshair
+    crosshair.style.cssText = `display:block;left:${xPct}%`;
+
+    // Tooltip content
+    tooltip.querySelector('.chart-tooltip-label').textContent = labelFor(idx);
+    tooltip.querySelector('.chart-tooltip-value').textContent = formatCompactNumber(values[idx]);
+
+    // Tooltip position — clamp to canvas edges
+    const shift = xPct < 14 ? 'translateX(0)' : xPct > 86 ? 'translateX(-100%)' : 'translateX(-50%)';
+    tooltip.style.cssText = `display:block;left:${xPct}%;top:${yPct}%;transform:${shift} translateY(calc(-100% - 10px))`;
+
+    // Highlight active dot
+    dots.forEach((dot, i) => {
+      if (i === idx) {
+        dot.style.cssText = `left:${pcts[i][0]}%;top:${pcts[i][1]}%;width:8px;height:8px;background:${color};border-color:${color}`;
+      } else {
+        dot.style.left = `${pcts[i][0]}%`;
+        dot.style.top = `${pcts[i][1]}%`;
+        dot.style.width = '6px';
+        dot.style.height = '6px';
+        dot.style.background = 'white';
+      }
+    });
+  });
+
+  canvas.addEventListener('mouseleave', () => {
+    crosshair.style.display = 'none';
+    tooltip.style.display = 'none';
+    lastIdx = -1;
+    dots.forEach((dot, i) => {
+      dot.style.left = `${pcts[i][0]}%`;
+      dot.style.top = `${pcts[i][1]}%`;
+      dot.style.width = '6px';
+      dot.style.height = '6px';
+      dot.style.background = 'white';
+    });
+  });
+};
+
+const buildLineFooterContent = (card) => {
+  const series = (card.series || []).map((v) => Number(v) || 0).filter(Number.isFinite);
+  const labels = card.labels || [];
+  if (series.length < 2) return null;
+  const first = series[0];
+  const last = series[series.length - 1];
+  const change = last - first;
+  const changePct = first !== 0 ? Math.abs((change / first) * 100).toFixed(1) : null;
+  const maxVal = Math.max(...series);
+  const minVal = Math.min(...series);
+  const maxIdx = series.indexOf(maxVal);
+  const minIdx = series.indexOf(minVal);
+  const firstLabel = labels[0] || "";
+  const lastLabel = labels[labels.length - 1] || "";
+  const maxLabel = labels[maxIdx] || "";
+  const minLabel = labels[minIdx] || "";
+  const period = firstLabel && lastLabel ? `${firstLabel}–${lastLabel}` : "the period";
+  const metric = card.title || "Value";
+  let title, body;
+  if (change > 0) {
+    const pct = changePct ? `${changePct}%` : "positive";
+    title = `${pct} growth ${period}`;
+    body = maxIdx === series.length - 1
+      ? `${metric} rose consistently from ${formatCompactNumber(first)} to ${formatCompactNumber(last)}, reaching its highest point at period end.`
+      : `${metric} grew from ${formatCompactNumber(first)} to ${formatCompactNumber(last)}, peaking at ${formatCompactNumber(maxVal)} in ${maxLabel}.`;
+  } else if (change < 0) {
+    const pct = changePct ? `${changePct}%` : "declining";
+    title = `${pct} decline ${period}`;
+    body = `${metric} dropped from ${formatCompactNumber(first)} to ${formatCompactNumber(last)}, hitting a low of ${formatCompactNumber(minVal)} in ${minLabel}.`;
+  } else {
+    title = `Stable performance`;
+    body = `${metric} remained steady at around ${formatCompactNumber(first)} throughout ${period}.`;
+  }
+  return { title, body };
 };
 
 const buildCard = (card) => {
   const el = document.createElement("div");
   el.className = `card${card.wide ? " wide" : ""}`;
-  const headerRight = card.meta ? `<span class="pill">${card.meta}</span>` : "";
-  const legend = card.legend
+  const chevron = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
+  const headerRight = card.meta ? `<button class="meta-btn">${card.meta}${chevron}</button>` : "";
+  const legend = card.legend && card.legend.length > 1
     ? `<div class="legend">${card.legend
         .map((item) => `<span><i class="dot ${item.type}"></i>${item.label}</span>`)
         .join("")}</div>`
@@ -1149,11 +1510,11 @@ const buildCard = (card) => {
 
   let body = "";
   if (card.type === "line") {
-    body = `<div class="chart">${buildLineSvg(card.labels, card.series, card.options)}</div>`;
+    body = buildLineSvg(card.labels, card.series, card.options);
   } else if (card.type === "bar") {
     body = buildBarChart(card.labels, card.series, card.options || {});
   } else if (card.type === "donut") {
-    const donutList = buildDonutListMarkup(card.list || []);
+    const donutList = buildDonutListMarkup(card.list || [], card.header || null);
     body = `<div class="donut-layout">${buildDonut(card.segments, card.totalLabel, card.centerLabel)}${donutList}</div>`;
   } else if (card.type === "table") {
     body = buildTable(card.columns, card.rows);
@@ -1161,8 +1522,13 @@ const buildCard = (card) => {
     body = buildList(card.items || []);
   }
 
-  const footer = card.footer
-    ? `<div class="chart-footer"><div><h4>${card.footer.title}</h4><p>${card.footer.body}</p></div><button class="ghost">${card.footer.cta}</button></div>`
+  let footerData = card.footer || null;
+  if (footerData && card.type === "line") {
+    const generated = buildLineFooterContent(card);
+    if (generated) footerData = { ...footerData, title: generated.title, body: generated.body };
+  }
+  const footer = footerData
+    ? `<div class="chart-footer"><div><h4>${footerData.title}</h4><p>${footerData.body}</p></div><button class="ghost">${footerData.cta}</button></div>`
     : "";
   const aiSummary = buildDashboardAiSummary(card);
   const subtitle = aiSummary ? `<p class="card-subtitle">${aiSummary}</p>` : "";
@@ -1178,6 +1544,10 @@ const buildCard = (card) => {
     ${body}
     ${footer}
   `;
+  if (card.type === "line") {
+    const canvas = el.querySelector('[data-chart-id]');
+    if (canvas) attachChartScrubber(canvas);
+  }
   return el;
 };
 
@@ -1249,6 +1619,7 @@ const buildExecutiveConfig = (data) => {
         type: "line",
         title: "Net Revenue Trend",
         wide: true,
+        meta: "6 months",
         labels: months,
         series: netRevenue,
         options: { lineColor: "#2563eb", fillColor: "#2563eb" },
@@ -1265,16 +1636,31 @@ const buildExecutiveConfig = (data) => {
         meta: "30 days",
         segments,
         totalLabel: serviceTotal.toLocaleString(),
-        list: buildDonutList(segments)
+        centerLabel: "discharges",
+        list: buildDonutList(segments),
+        header: [
+          {
+            label: "Net Revenue",
+            value: formatCurrency(getLatest(netRevenue) * 1_000_000)
+          },
+          {
+            label: "Avg LOS",
+            value: `${getLatest(los).toFixed(1)} days`
+          },
+          {
+            label: "Readm. Rate",
+            value: `${getLatest(readm).toFixed(1)}%`
+          }
+        ]
       },
       {
         type: "bar",
         title: "Revenue Cycle",
         meta: "Weekly",
-        labels: ["Claims Clean", "Days in AR", "First Pass"],
-        series: [revenueCycle.claimsCleanRate ?? 0, revenueCycle.daysInAr ?? 0, revenueCycle.firstPassYield ?? 0],
+        labels: ["Claims Clean", "First Pass", "Net Collection", "Denial Rate"],
+        series: [revenueCycle.claimsCleanRate ?? 0, revenueCycle.firstPassYield ?? 0, revenueCycle.netCollectionRate ?? 0, revenueCycle.denialRate ?? 0],
         options: {
-          valueFormatter: (value, idx) => (idx === 1 ? `${value}` : `${value}%`)
+          suffix: "%"
         }
       },
       {
@@ -1318,6 +1704,14 @@ const buildRevenueConfig = (data) => {
   const revenueCycle = data.revenueCycle || {};
   const payerMix = data.payerMix || [];
   const facilities = data.facilities || [];
+  const rcPrev = revenueCycle.previous || {};
+  const rcTargets = revenueCycle.targets || {};
+
+  const claimsCleanDelta = (revenueCycle.claimsCleanRate ?? 0) - (rcPrev.claimsCleanRate ?? 0);
+  const daysArTarget = rcTargets.daysInAr ?? 40;
+  const daysArDelta = (revenueCycle.daysInAr ?? 0) - daysArTarget;
+  const firstPassDelta = (revenueCycle.firstPassYield ?? 0) - (rcPrev.firstPassYield ?? 0);
+  const denialDelta = (revenueCycle.denialRate ?? 0) - (rcPrev.denialRate ?? 0);
 
   const denialMixSegments = buildPercentSegments(
     ["Clean", "Denied", "Other"],
@@ -1332,10 +1726,18 @@ const buildRevenueConfig = (data) => {
 
   return {
     kpis: [
-      makeKpi("Claims Clean", `${revenueCycle.claimsCleanRate ?? 0}%`, "vs last month", "up"),
-      makeKpi("Days in AR", `${revenueCycle.daysInAr ?? 0}`, "vs target", "down"),
-      makeKpi("First Pass Yield", `${revenueCycle.firstPassYield ?? 0}%`, "vs last month", "up"),
-      makeKpi("Denial Rate", `${revenueCycle.denialRate ?? 0}%`, "vs last month", "down")
+      makeKpi("Claims Clean", `${revenueCycle.claimsCleanRate ?? 0}%`,
+        `${formatSigned(claimsCleanDelta, formatNumber(Math.abs(claimsCleanDelta), 1))}% vs last month`,
+        trendDirection(claimsCleanDelta)),
+      makeKpi("Days in AR", `${revenueCycle.daysInAr ?? 0}`,
+        `${formatSigned(daysArDelta, formatNumber(Math.abs(daysArDelta), 0))} days vs target`,
+        trendDirection(daysArDelta, true)),
+      makeKpi("First Pass Yield", `${revenueCycle.firstPassYield ?? 0}%`,
+        `${formatSigned(firstPassDelta, formatNumber(Math.abs(firstPassDelta), 1))}% vs last month`,
+        trendDirection(firstPassDelta)),
+      makeKpi("Denial Rate", `${revenueCycle.denialRate ?? 0}%`,
+        `${formatSigned(denialDelta, formatNumber(Math.abs(denialDelta), 1))}% vs last month`,
+        trendDirection(denialDelta, true))
     ],
     cards: [
       {
@@ -1410,6 +1812,12 @@ const buildOperationsConfig = (data) => {
   const operations = data.operations || {};
   const facilities = data.facilities || [];
   const careGaps = data.careGaps || [];
+  const opsPrev = operations.previous || {};
+
+  const edWaitDelta = (operations.edWaitTimeMinutes ?? 0) - (opsPrev.edWaitTimeMinutes ?? 0);
+  const bedTurnoverDelta = (operations.bedTurnoverHours ?? 0) - (opsPrev.bedTurnoverHours ?? 0);
+  const staffingVarDelta = operations.staffingVariancePct ?? 0;
+  const overtimeDelta = (operations.overtimeHours ?? 0) - (opsPrev.overtimeHours ?? 0);
 
   const capacitySegments = buildPercentSegments(
     facilities.map((f) => f.name),
@@ -1422,10 +1830,18 @@ const buildOperationsConfig = (data) => {
 
   return {
     kpis: [
-      makeKpi("ED Wait", `${operations.edWaitTimeMinutes ?? 0} min`, "vs last month", "down"),
-      makeKpi("Bed Turnover", `${operations.bedTurnoverHours ?? 0} hrs`, "vs last month", "up"),
-      makeKpi("Staffing Var", `${operations.staffingVariancePct ?? 0}%`, "vs target", "down"),
-      makeKpi("Overtime", `${operations.overtimeHours ?? 0}`, "hrs", "down")
+      makeKpi("ED Wait", `${operations.edWaitTimeMinutes ?? 0} min`,
+        `${formatSigned(edWaitDelta, formatNumber(Math.abs(edWaitDelta), 0))} min vs last month`,
+        trendDirection(edWaitDelta, true)),
+      makeKpi("Bed Turnover", `${operations.bedTurnoverHours ?? 0} hrs`,
+        `${formatSigned(bedTurnoverDelta, formatNumber(Math.abs(bedTurnoverDelta), 1))} hrs vs last month`,
+        trendDirection(bedTurnoverDelta, true)),
+      makeKpi("Staffing Var", `${operations.staffingVariancePct ?? 0}%`,
+        `${formatSigned(staffingVarDelta, formatNumber(Math.abs(staffingVarDelta), 1))}% vs target`,
+        "down"),
+      makeKpi("Overtime", `${operations.overtimeHours ?? 0} hrs`,
+        `${formatSigned(overtimeDelta, formatNumber(Math.abs(overtimeDelta), 0))} hrs vs last month`,
+        trendDirection(overtimeDelta, true))
     ],
     cards: [
       {
@@ -1497,6 +1913,14 @@ const buildQualityConfig = (data) => {
   const findMetric = (key) =>
     quality.find((q) => q.metric.toLowerCase().includes(key)) || { value: 0, target: 0 };
 
+  const readmDelta = computeDelta(readm).delta;
+  const sepsisMetric = findMetric("sepsis");
+  const sepsisDelta = (sepsisMetric.value ?? 0) - (sepsisMetric.target ?? 0);
+  const dischargeMetric = findMetric("discharge");
+  const dischargeDelta = (dischargeMetric.value ?? 0) - (dischargeMetric.target ?? 0);
+  const fallsMetric = findMetric("falls");
+  const fallsDelta = (fallsMetric.value ?? 0) - (fallsMetric.target ?? 0);
+
   const statusSegments = buildPercentSegments(
     ["At/Above Target", "Below Target"],
     [
@@ -1504,15 +1928,23 @@ const buildQualityConfig = (data) => {
       quality.filter((q) => (q.value ?? 0) < (q.target ?? 0)).length
     ]
   );
-  const sepsisBase = findMetric("sepsis").value ?? 0;
+  const sepsisBase = sepsisMetric.value ?? 0;
   const sepsisTrend = months.map((_, idx) => Number((sepsisBase - 1.2 + idx * 0.4).toFixed(1)));
 
   return {
     kpis: [
-      makeKpi("Readmission", `${getLatest(readm).toFixed(1)}%`, "vs last month", "down"),
-      makeKpi("Sepsis Response", `${findMetric("sepsis").value}%`, "vs target", "down"),
-      makeKpi("Discharge Plan", `${findMetric("discharge").value}%`, "vs target", "down"),
-      makeKpi("Falls / 1k", `${findMetric("falls").value}`, "vs target", "down")
+      makeKpi("Readmission", `${getLatest(readm).toFixed(1)}%`,
+        `${formatSigned(readmDelta, formatNumber(Math.abs(readmDelta), 1))}% vs last month`,
+        trendDirection(readmDelta, true)),
+      makeKpi("Sepsis Response", `${sepsisMetric.value}%`,
+        `${formatSigned(sepsisDelta, formatNumber(Math.abs(sepsisDelta), 0))}% vs target`,
+        trendDirection(sepsisDelta)),
+      makeKpi("Discharge Plan", `${dischargeMetric.value}%`,
+        `${formatSigned(dischargeDelta, formatNumber(Math.abs(dischargeDelta), 0))}% vs target`,
+        trendDirection(dischargeDelta)),
+      makeKpi("Falls / 1k", `${fallsMetric.value}`,
+        `${formatSigned(fallsDelta, formatNumber(Math.abs(fallsDelta), 1))} vs target`,
+        trendDirection(fallsDelta, true))
     ],
     cards: [
       {
@@ -1576,17 +2008,32 @@ const buildPopulationConfig = (data) => {
   const kpis = data.kpis || {};
 
   const careGapTotal = careGaps.reduce((sum, g) => sum + (g.members || 0), 0);
+  const careGapPrevTotal = careGaps.reduce((sum, g) => sum + (g.previousMembers || g.members || 0), 0);
+  const careGapDelta = careGapTotal - careGapPrevTotal;
   const careGapSegments = buildPercentSegments(
     careGaps.map((g) => g.gap),
     careGaps.map((g) => g.members || 0)
   );
 
+  const kpisPrev = kpis.previous || {};
+  const satisfactionDelta = (kpis.patientSatisfaction ?? 0) - (kpisPrev.patientSatisfaction ?? 0);
+  const cmiDelta = computeDelta(cmi).delta;
+  const readmDelta = computeDelta(readm).delta;
+
   return {
     kpis: [
-      makeKpi("Patient Satisfaction", `${kpis.patientSatisfaction ?? 0} / 5`, "vs last survey", "up"),
-      makeKpi("Care Gaps", `${careGapTotal}`, "members", "down"),
-      makeKpi("Case Mix Index", `${getLatest(cmi).toFixed(2)}`, "vs last month", "up"),
-      makeKpi("Readmission", `${kpis.readmissionRate ?? 0}%`, "vs last month", "down")
+      makeKpi("Patient Satisfaction", `${kpis.patientSatisfaction ?? 0} / 5`,
+        `${formatSigned(satisfactionDelta, formatNumber(Math.abs(satisfactionDelta), 1))} vs last survey`,
+        trendDirection(satisfactionDelta)),
+      makeKpi("Care Gaps", `${careGapTotal}`,
+        `${formatSigned(careGapDelta, formatNumber(Math.abs(careGapDelta), 0))} members vs last month`,
+        trendDirection(careGapDelta, true)),
+      makeKpi("Case Mix Index", `${getLatest(cmi).toFixed(2)}`,
+        `${formatSigned(cmiDelta, formatNumber(Math.abs(cmiDelta), 2))} vs last month`,
+        trendDirection(cmiDelta)),
+      makeKpi("Readmission", `${kpis.readmissionRate ?? 0}%`,
+        `${formatSigned(readmDelta, formatNumber(Math.abs(readmDelta), 1))}% vs last month`,
+        trendDirection(readmDelta, true))
     ],
     cards: [
       {
@@ -2283,56 +2730,47 @@ if (window.lucide && window.lucide.createIcons) {
   });
 }
 
-if (notifyToggle && notifyPopover) {
-  const closeNotify = () => {
-    notifyPopover.hidden = true;
-    notifyToggle.setAttribute("aria-expanded", "false");
-  };
+const dockPopovers = [
+  { toggle: notifyToggle, popover: notifyPopover },
+  { toggle: alertsToggle, popover: alertsPopover },
+  { toggle: reportsToggle, popover: reportsPopover },
+];
 
-  notifyToggle.addEventListener("click", (event) => {
+const closeAllDockPopovers = () => {
+  dockPopovers.forEach(({ toggle, popover }) => {
+    if (!popover) return;
+    popover.hidden = true;
+    toggle?.setAttribute("aria-expanded", "false");
+  });
+};
+
+dockPopovers.forEach(({ toggle, popover }) => {
+  if (!toggle || !popover) return;
+
+  toggle.addEventListener("click", (event) => {
     event.stopPropagation();
-    const nextOpen = notifyPopover.hidden;
-    notifyPopover.hidden = !nextOpen;
-    notifyToggle.setAttribute("aria-expanded", String(nextOpen));
+    const willOpen = popover.hidden;
+    closeAllDockPopovers();
+    if (willOpen) {
+      popover.hidden = false;
+      toggle.setAttribute("aria-expanded", "true");
+    }
   });
 
   document.addEventListener("click", (event) => {
-    if (!notifyPopover.hidden && !notifyPopover.contains(event.target) && event.target !== notifyToggle) {
-      closeNotify();
+    if (!popover.hidden && !popover.contains(event.target) && event.target !== toggle) {
+      popover.hidden = true;
+      toggle.setAttribute("aria-expanded", "false");
     }
   });
 
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeNotify();
+    if (event.key === "Escape") closeAllDockPopovers();
   });
-}
+});
 
-if (reportsToggle && reportsPopover) {
-  const closeReports = () => {
-    reportsPopover.hidden = true;
-    reportsToggle.setAttribute("aria-expanded", "false");
-  };
-
-  const closeReportsBtn = reportsPopover.querySelector(".reports-close");
-  closeReportsBtn?.addEventListener("click", () => closeReports());
-
-  reportsToggle.addEventListener("click", (event) => {
-    event.stopPropagation();
-    const nextOpen = reportsPopover.hidden;
-    reportsPopover.hidden = !nextOpen;
-    reportsToggle.setAttribute("aria-expanded", String(nextOpen));
-  });
-
-  document.addEventListener("click", (event) => {
-    if (!reportsPopover.hidden && !reportsPopover.contains(event.target) && event.target !== reportsToggle) {
-      closeReports();
-    }
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") closeReports();
-  });
-}
+const closeReportsBtn = reportsPopover?.querySelector(".reports-close");
+closeReportsBtn?.addEventListener("click", () => closeAllDockPopovers());
 
 if (reportGeneratorOpen) {
   reportGeneratorOpen.addEventListener("click", () => {
@@ -2401,6 +2839,7 @@ setupSuggestions(aiChatMessage, aiSuggestChat);
 setMode("home");
 loadData().then(() => {
   updateNotifyPanel();
+  renderSmartAlerts(generateSmartAlerts(dataStore));
   renderDashboard("executive");
   buildSuggestionIndex(dataStore);
 });
@@ -2472,78 +2911,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-const openDataManager = () => {
-  if (!dataManager) return;
-  dataManager.hidden = false;
-};
-
-const closeDataManager = () => {
-  if (!dataManager) return;
-  dataManager.hidden = true;
-};
-
-manageDataButton?.addEventListener("click", openDataManager);
-
-document.querySelectorAll("[data-data-close]").forEach((btn) => {
-  btn.addEventListener("click", closeDataManager);
-});
-
-document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && dataManager && !dataManager.hidden) {
-    closeDataManager();
-  }
-});
-
-if (dataFlowCanvas && dataFlowStage) {
-  let isDragging = false;
-  let startX = 0;
-  let startY = 0;
-  let originX = 0;
-  let originY = 0;
-
-  const getStagePos = () => ({
-    x: Number(dataFlowStage.dataset.x || 0),
-    y: Number(dataFlowStage.dataset.y || 0)
-  });
-
-  const setStagePos = (x, y) => {
-    dataFlowStage.dataset.x = `${x}`;
-    dataFlowStage.dataset.y = `${y}`;
-    dataFlowStage.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-  };
-
-  dataFlowCanvas.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0) return;
-    if (event.target.closest(".flow-node")) return;
-    isDragging = true;
-    const pos = getStagePos();
-    originX = pos.x;
-    originY = pos.y;
-    startX = event.clientX;
-    startY = event.clientY;
-    dataFlowCanvas.classList.add("dragging");
-    dataFlowCanvas.setPointerCapture(event.pointerId);
-  });
-
-  dataFlowCanvas.addEventListener("pointermove", (event) => {
-    if (!isDragging) return;
-    const dx = event.clientX - startX;
-    const dy = event.clientY - startY;
-    setStagePos(originX + dx, originY + dy);
-  });
-
-  const stopDrag = (event) => {
-    if (!isDragging) return;
-    isDragging = false;
-    dataFlowCanvas.classList.remove("dragging");
-    if (event?.pointerId !== undefined) {
-      dataFlowCanvas.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  dataFlowCanvas.addEventListener("pointerup", stopDrag);
-  dataFlowCanvas.addEventListener("pointercancel", stopDrag);
-}
 
 customQueryForm?.addEventListener("submit", (event) => {
   event.preventDefault();

@@ -11,11 +11,12 @@
     "averageLosDays": 3.8,
     "readmissionRate": 9.6,
     "edLeftWithoutBeingSeen": 1.9,
-    "patientSatisfaction": 4.6
+    "patientSatisfaction": 4.6,
+    "previous": { "patientSatisfaction": 4.4 }
   },
   "trends": {
     "months": ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"],
-    "netRevenue": [15.2, 17.6, 16.1, 18.7, 16.8, 19.1],
+    "netRevenue": [15.2, 17.6, 19.1, 18.7, 21.8, 19.1],
     "readmissionRate": [12.6, 10.1, 12.0, 9.2, 11.4, 9.0],
     "averageLosDays": [4.2, 4.1, 4.0, 3.9, 3.9, 3.8],
     "caseMixIndex": [1.48, 1.5, 1.52, 1.54, 1.55, 1.57]
@@ -49,17 +50,21 @@
     "edWaitTimeMinutes": 38,
     "bedTurnoverHours": 3.1,
     "staffingVariancePct": -2.4,
-    "overtimeHours": 980
+    "overtimeHours": 980,
+    "previous": { "edWaitTimeMinutes": 42, "bedTurnoverHours": 3.4, "overtimeHours": 1050 }
   },
   "revenueCycle": {
-    "claimsCleanRate": 78,
+    "claimsCleanRate": 42,
     "daysInAr": 42,
-    "firstPassYield": 88,
-    "denialRate": 6.1
+    "firstPassYield": 72,
+    "denialRate": 6.1,
+    "netCollectionRate": 94,
+    "targets": { "daysInAr": 40 },
+    "previous": { "claimsCleanRate": 39, "firstPassYield": 68, "denialRate": 6.8 }
   },
   "careGaps": [
-    { "gap": "Diabetes A1C > 9%", "members": 164, "trend": "down" },
-    { "gap": "Hypertension control", "members": 238, "trend": "flat" },
-    { "gap": "Colorectal screening", "members": 112, "trend": "up" }
+    { "gap": "Diabetes A1C > 9%", "members": 164, "previousMembers": 192, "trend": "down" },
+    { "gap": "Hypertension control", "members": 238, "previousMembers": 241, "trend": "flat" },
+    { "gap": "Colorectal screening", "members": 112, "previousMembers": 96, "trend": "up" }
   ]
 }
