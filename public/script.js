@@ -717,65 +717,122 @@ const setupSuggestions = (inputEl, popover) => {
 
 const buildNotifyChart = (labels = [], series = []) => {
   const canvas = document.getElementById("notify-chart-canvas");
-  const axis = document.getElementById("notify-chart-axis");
-  if (!canvas || !axis || !series.length) return;
+  if (!canvas || !series.length) return;
 
-  const width = 520;
-  const height = 160;
-  const pad = { top: 12, right: 10, bottom: 26, left: 10 };
-  const innerW = width - pad.left - pad.right;
-  const innerH = height - pad.top - pad.bottom;
-  const min = Math.min(...series);
-  const max = Math.max(...series);
+  const svgW = 500;
+  const svgH = 160;
+  const padTop = 8;
+  const padBottom = 4;
+  const innerH = svgH - padTop - padBottom;
+
+  const rawValues = series.map((v) => Number(v) || 0);
+  const rawMax = Math.max(...rawValues);
+  const rawMin = Math.min(...rawValues);
+  const span = rawMax - rawMin || 1;
+  const yPad = span * 0.12;
+  const max = rawMax + yPad;
+  const min = rawMin - yPad;
   const range = max - min || 1;
-  const count = series.length;
-  const scaleX = (idx) => pad.left + (idx / (count - 1 || 1)) * innerW;
-  const scaleY = (val) => pad.top + innerH - ((val - min) / range) * innerH;
+  const count = rawValues.length;
 
-  const points = series.map((val, idx) => `${scaleX(idx)} ${scaleY(val)}`).join(" ");
-  const areaPath =
-    `M${pad.left} ${pad.top + innerH} ` +
-    series.map((val, idx) => `L${scaleX(idx)} ${scaleY(val)}`).join(" ") +
-    ` L${pad.left + innerW} ${pad.top + innerH} Z`;
+  const scaleX = (idx) => (idx / (count - 1 || 1)) * svgW;
+  const scaleY = (val) => padTop + innerH - ((val - min) / range) * innerH;
 
-  const avg = series.reduce((sum, val) => sum + val, 0) / series.length;
-  const avgY = scaleY(avg);
+  // 5 horizontal grid lines + y-axis labels
+  const gridCount = 5;
+  const gridLines = [];
+  const yLabels = [];
+  for (let i = 0; i < gridCount; i++) {
+    const val = max - (range / (gridCount - 1)) * i;
+    const y = scaleY(val).toFixed(1);
+    const pct = (scaleY(val) / svgH * 100).toFixed(1);
+    gridLines.push(`<line x1="0" y1="${y}" x2="${svgW}" y2="${y}" stroke="#eaecf0" stroke-width="1" />`);
+    yLabels.push(`<span style="top:${pct}%">$${val.toFixed(0)}M</span>`);
+  }
+
+  // Vertical grid lines at each data point
+  const vGridLines = rawValues.map((_, i) => {
+    const x = scaleX(i).toFixed(1);
+    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eaecf0" stroke-width="1" />`;
+  }).join('');
+
+  // Average line
+  const avg = rawValues.reduce((s, v) => s + v, 0) / (rawValues.length || 1);
+  const avgY = scaleY(avg).toFixed(1);
+
+  // Line and area paths
+  const pts = rawValues.map((v, i) => [scaleX(i), scaleY(v)]);
+  const linePath = 'M ' + pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L ');
+  const bottomY = padTop + innerH;
+  const areaPath = `${linePath} L ${scaleX(count - 1).toFixed(1)},${bottomY} L 0,${bottomY} Z`;
+
+  // X-axis labels
+  const xLabelHtml = labels.map((label, i) => {
+    const xPct = (scaleX(i) / svgW * 100).toFixed(2);
+    if (i === 0) return `<span style="position:absolute;left:0">${label}</span>`;
+    if (i === labels.length - 1) return `<span style="position:absolute;right:0">${label}</span>`;
+    return `<span style="position:absolute;left:${xPct}%;transform:translateX(-50%)">${label}</span>`;
+  }).join('');
 
   canvas.innerHTML = `
-    <svg viewBox="0 0 ${width} ${height}" aria-label="Net revenue chart">
-      <defs>
-        <linearGradient id="notifyFill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.4" />
-          <stop offset="100%" stop-color="#93c5fd" stop-opacity="0" />
-        </linearGradient>
-      </defs>
-      <path d="${points}" fill="none" stroke="#2563eb" stroke-width="3" />
-      <path d="${areaPath}" fill="url(#notifyFill)" />
-      <line x1="${pad.left}" y1="${avgY}" x2="${pad.left + innerW}" y2="${avgY}" stroke="#ef4444" stroke-dasharray="6 6" />
-    </svg>
+    <div class="chart-wrap">
+      <div class="chart-y-labels" style="height:${svgH}px">${yLabels.join('')}</div>
+      <div class="chart-plot">
+        <div class="chart-canvas notify-chart-canvas-inner">
+          <svg viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-label="Net revenue chart">
+            <defs>
+              <linearGradient id="notifyFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#2563eb" stop-opacity="0.1" />
+                <stop offset="100%" stop-color="#2563eb" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            ${gridLines.join('')}
+            ${vGridLines}
+            <path d="${areaPath}" fill="url(#notifyFill)" />
+            <path d="${linePath}" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <line x1="0" y1="${avgY}" x2="${svgW}" y2="${avgY}" stroke="#64748b" stroke-width="1" stroke-dasharray="4 3" />
+          </svg>
+        </div>
+        <div class="chart-x-labels">${xLabelHtml}</div>
+      </div>
+    </div>
   `;
 
-  const axisLabels = labels.length ? labels : series.map((_, idx) => `P${idx + 1}`);
-  axis.innerHTML = axisLabels.map((label) => `<span>${label}</span>`).join("");
+  // Position the HTML avg label over the dashed line (inside chart-plot for correct alignment)
+  const avgLabel = document.getElementById("notify-avg-label");
+  if (avgLabel) {
+    const chartPlot = canvas.querySelector(".chart-plot");
+    if (chartPlot) {
+      chartPlot.style.position = "relative";
+      chartPlot.appendChild(avgLabel);
+    }
+    const avgPct = (Number(avgY) / svgH * 100).toFixed(1);
+    avgLabel.style.top = `${avgPct}%`;
+    avgLabel.hidden = false;
+  }
 };
 
 const updateNotifyPanel = () => {
   if (!dataStore) return;
   const trends = dataStore.trends || {};
+  const kpis = dataStore.kpis || {};
   const months = trends.months || [];
   const netRevenue = trends.netRevenue || [];
   const readmission = trends.readmissionRate || [];
   const los = trends.averageLosDays || [];
   const cmi = trends.caseMixIndex || [];
+  const operatingMargin = kpis.operatingMargin ?? 0;
+  const operatingMarginPrev = 4.5; // target baseline
+  const operatingMarginDelta = ((operatingMargin - operatingMarginPrev) / (operatingMarginPrev || 1) * 100);
 
   const metricMap = [
     {
       key: "metric-1",
-      label: "Net Revenue",
-      badge: "NR",
-      value: netRevenue[netRevenue.length - 1],
-      valueFormatter: (val) => formatCurrency((val || 0) * 1_000_000),
-      delta: computeDelta(netRevenue).pct
+      label: "Operating Margin",
+      badge: "OM",
+      value: operatingMargin,
+      valueFormatter: (val) => `${formatNumber(val, 1)}%`,
+      delta: operatingMarginDelta
     },
     {
       key: "metric-2",

@@ -212,8 +212,8 @@
           <div class="notify-metrics">
             <article class="notify-cell">
               <div class="notify-cell-top">
-                <span data-notify-label="metric-1">Net Revenue</span>
-                <span class="notify-badge pink" data-notify-badge="metric-1">NR</span>
+                <span data-notify-label="metric-1">Operating Margin</span>
+                <span class="notify-badge pink" data-notify-badge="metric-1">OM</span>
               </div>
               <div class="notify-cell-value" data-notify-value="metric-1">--</div>
               <div class="notify-cell-meta up" data-notify-delta="metric-1">
@@ -258,23 +258,16 @@
 
           <div class="notify-chart-card">
             <div class="notify-chart-head">
-              <div>
-                <div class="notify-chart-title" data-notify-chart-title>Net Revenue</div>
-                <div class="notify-chart-value" data-notify-chart-value>--</div>
-                <div class="notify-chart-meta up" data-notify-chart-delta>
-                  <span>--</span>
-                  <span data-notify-chart-sub>vs prev. month</span>
-                </div>
-              </div>
+              <span class="notify-chart-label">Net Revenue Trend</span>
               <div class="notify-toggle">
                 <button class="active" type="button">Day</button>
                 <button type="button">Week</button>
                 <button type="button">Month</button>
               </div>
             </div>
-            <div class="notify-chart">
-              <div class="notify-chart-canvas" id="notify-chart-canvas" aria-label="Net revenue trend"></div>
-              <div class="notify-chart-axis" id="notify-chart-axis"></div>
+            <div class="notify-chart-wrap">
+              <div id="notify-chart-canvas"></div>
+              <div class="notify-avg-label" id="notify-avg-label" hidden>30d Average</div>
             </div>
           </div>
         </div>

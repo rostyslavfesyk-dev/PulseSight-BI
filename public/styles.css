@@ -2112,40 +2112,32 @@ h3,
 
 .notify-chart-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
 }
 
-.notify-chart-title {
-  font-size: 14px;
+.notify-chart-label {
+  font-size: 13px;
   color: var(--muted);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
-.notify-chart-value {
-  font-size: 24px;
-  font-weight: 700;
-  color: var(--ink);
+.notify-chart-wrap {
+  position: relative;
 }
 
-.notify-chart-meta {
+.notify-avg-label {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -130%);
   font-size: 12px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.notify-chart-meta span {
-  font-weight: 500;
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--muted);
-}
-
-.notify-chart-meta.up {
-  color: #2563eb;
+  color: #64748b;
+  background: rgba(255,255,255,0.88);
+  padding: 2px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 2;
 }
 
 .notify-toggle {
@@ -2172,21 +2164,8 @@ h3,
   box-shadow: 0 6px 16px rgba(16, 42, 67, 0.08);
 }
 
-.notify-chart {
-  display: grid;
-  gap: 8px;
-}
-
-.notify-chart svg {
-  width: 100%;
+.notify-chart-canvas-inner {
   height: 160px;
-}
-
-.notify-chart-axis {
-  display: flex;
-  justify-content: space-between;
-  font-size: 11px;
-  color: var(--muted);
 }
 
 .meta-btn {
