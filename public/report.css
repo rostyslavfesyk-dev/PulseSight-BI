@@ -1,4 +1,5 @@
 :root {
+  /* ── Report colors ──────────────────────────────────── */
   --ink: #0f172a;
   --muted: #64748b;
   --accent: #0f766e;
@@ -6,6 +7,37 @@
   --panel: #ffffff;
   --border: #e2e8f0;
   --shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
+
+  /* ── Font families ──────────────────────────────────── */
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-serif: "Fraunces", serif;
+
+  /* ── Type scale ─────────────────────────────────────── */
+  --text-2xs:  9px;
+  --text-xs:  10px;
+  --text-sm:  11px;
+  --text-base: 12px;
+  --text-md:  13px;
+  --text-lg:  14px;
+  --text-xl:  15px;
+  --text-2xl: 16px;
+  --text-3xl: 18px;
+  --text-4xl: 22px;
+  --text-5xl: 26px;
+  --text-6xl: 36px;
+
+  /* ── Font weights ───────────────────────────────────── */
+  --fw-regular:  400;
+  --fw-medium:   500;
+  --fw-semibold: 600;
+  --fw-bold:     700;
+
+  /* ── Line heights ───────────────────────────────────── */
+  --lh-display: 1;
+  --lh-tight:   1.15;
+  --lh-snug:    1.4;
+  --lh-normal:  1.5;
+  --lh-relaxed: 1.6;
 }
 
 * {
@@ -14,7 +46,7 @@
 
 body {
   margin: 0;
-  font-family: "Manrope", sans-serif;
+  font-family: var(--font-sans);
   color: var(--ink);
   background: radial-gradient(circle at top left, #e0f2fe 0%, #f8fafc 40%, #fdf2f8 100%);
   min-height: 100vh;
@@ -50,22 +82,22 @@ body {
 }
 
 .report-tag {
-  font-size: 12px;
+  font-size: var(--text-base);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .report-hero h1 {
   margin: 12px 0 8px;
-  font-family: "Fraunces", serif;
-  font-size: 36px;
+  font-family: var(--font-serif);
+  font-size: var(--text-6xl);
 }
 
 .report-sub {
   color: var(--muted);
-  font-size: 14px;
+  font-size: var(--text-lg);
   max-width: 460px;
 }
 
@@ -78,14 +110,14 @@ body {
 
 .report-meta span {
   display: block;
-  font-size: 11px;
+  font-size: var(--text-sm);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--muted);
 }
 
 .report-meta strong {
-  font-size: 14px;
+  font-size: var(--text-lg);
   display: block;
   margin-top: 4px;
 }
@@ -103,7 +135,7 @@ body {
 }
 
 .report-badge {
-  font-size: 12px;
+  font-size: var(--text-base);
   letter-spacing: 0.2em;
   text-transform: uppercase;
   background: #0f172a;
@@ -114,17 +146,17 @@ body {
 }
 
 .report-owner-title {
-  font-size: 12px;
+  font-size: var(--text-base);
   color: var(--muted);
 }
 
 .report-owner-name {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--text-2xl);
+  font-weight: var(--fw-semibold);
 }
 
 .report-owner-sub {
-  font-size: 12px;
+  font-size: var(--text-base);
   color: var(--muted);
   margin-top: 6px;
 }
@@ -146,18 +178,18 @@ body {
 }
 
 .report-kpi span {
-  font-size: 12px;
+  font-size: var(--text-base);
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
 
 .report-kpi strong {
-  font-size: 24px;
+  font-size: var(--text-4xl);
 }
 
 .report-kpi small {
-  font-size: 12px;
+  font-size: var(--text-base);
   color: #0f766e;
 }
 
@@ -178,17 +210,17 @@ body {
 }
 
 .report-card-title {
-  font-size: 13px;
+  font-size: var(--text-md);
   text-transform: uppercase;
   letter-spacing: 0.1em;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .report-card-body {
-  font-size: 14px;
+  font-size: var(--text-lg);
   color: #1e293b;
-  line-height: 1.6;
+  line-height: var(--lh-relaxed);
   display: grid;
   gap: 12px;
 }
@@ -198,7 +230,7 @@ body {
   padding-left: 18px;
   display: grid;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--text-lg);
   color: #1e293b;
 }
 
@@ -218,13 +250,13 @@ body {
   color: #ffffff;
   padding: 6px 10px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 .report-source-grid {
   display: grid;
   gap: 10px;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: #1e293b;
 }
 
@@ -244,7 +276,7 @@ body {
 .report-table {
   display: grid;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-md);
 }
 
 .report-table-row {
@@ -258,10 +290,10 @@ body {
 .report-table-row.header {
   background: #0f172a;
   color: #ffffff;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  font-size: 11px;
+  font-size: var(--text-sm);
 }
 
 .report-table-row.data {
@@ -286,14 +318,14 @@ body {
 
 .report-section-card h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--text-2xl);
 }
 
 .report-section-card p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-md);
   color: #1e293b;
-  line-height: 1.6;
+  line-height: var(--lh-relaxed);
 }
 
 .report-mini-bars {
@@ -306,7 +338,7 @@ body {
   grid-template-columns: 120px 1fr auto;
   gap: 8px;
   align-items: center;
-  font-size: 12px;
+  font-size: var(--text-base);
 }
 
 .report-mini-bar {
@@ -326,7 +358,7 @@ body {
 .report-footer {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--text-base);
   color: var(--muted);
 }
 

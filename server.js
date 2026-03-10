@@ -738,6 +738,9 @@ app.post("/api/ai", async (req, res) => {
       "If preferences are provided (data_key and viz_type), you MUST follow them. " +
       "When viz_type is not 'auto', output widgets of that type and set kind='widgets' or 'both'. " +
       "Do NOT use widget type 'kpi'. Use table or note instead. " +
+      "IMPORTANT: answer_text must be written in plain, conversational language — 1-2 sentences max. " +
+      "Never list raw numbers, never enumerate metrics with values. " +
+      "Instead summarise what the data means in plain English (e.g. 'Revenue is trending up while readmissions are improving — overall a positive picture.'). " +
       "Return ONLY valid JSON that matches the schema. For any unused widget data fields, return null (not omitted).";
 
     const response = await client.responses.create({

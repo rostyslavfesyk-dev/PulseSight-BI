@@ -8,7 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Fraunces:wght@300;500;700&family=Inter:wght@400;500;600&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <script src="https://cdn.platform.openai.com/deployments/chatkit/chatkit.js" async></script>
@@ -71,7 +71,6 @@
                 <button class="mode-button" data-dashboard-mode="population">Population Health</button>
                 <button class="mode-button" data-dashboard-mode="custom">Custom</button>
               </div>
-              <button class="mode-add" id="add-widget" type="button" aria-label="Add widget">+</button>
             </div>
           </div>
           <div class="page-actions">
@@ -125,7 +124,7 @@
             <div class="widget-picker-title">Add widget</div>
             <div class="widget-picker-sub">Choose a widget to add to the dashboard.</div>
           </div>
-          <button class="widget-picker-close" type="button" data-widget-close>Close</button>
+          <button class="btn-close" type="button" data-widget-close aria-label="Close"><svg data-lucide="x"></svg></button>
         </header>
         <div class="widget-picker-grid" id="widget-picker-grid"></div>
       </div>
@@ -133,7 +132,12 @@
 
 
     <div class="action-dock" id="action-dock">
-      <button class="dock-btn reports" id="reports-toggle" type="button">
+      <button class="dock-btn dock-add-widget" id="add-widget" type="button" aria-label="Add widget">
+        <span class="dock-add-icon" aria-hidden="true">+</span>
+        Add widget
+      </button>
+      <span class="dock-sep" aria-hidden="true"></span>
+      <button class="dock-btn reports" id="reports-toggle" type="button" aria-expanded="false">
         Reports
         <span class="dock-count" aria-label="3 reports">3</span>
       </button>
@@ -157,14 +161,14 @@
             <div class="pop-head-title">Reports</div>
             <div class="pop-head-sub">Quick actions and recent exports</div>
           </div>
-          <button class="pop-head-close reports-close" type="button" aria-label="Close reports">×</button>
+          <button class="btn-close reports-close" type="button" aria-label="Close reports"><svg data-lucide="x"></svg></button>
         </div>
         <div class="pop-body reports-panel">
           <div class="reports-actions">
-            <button class="reports-action primary" id="report-generator-open" type="button">
+            <button class="reports-action" id="report-generator-open" type="button">
               Generate New Report
             </button>
-            <button class="reports-action" type="button">Summarise Epic Report</button>
+            <button class="reports-action" type="button">Summarise Report</button>
           </div>
           <div class="reports-list">
             <div class="reports-list-title">Recent files</div>
@@ -207,6 +211,7 @@
             <div class="pop-head-title">Overall Score</div>
             <div class="pop-head-sub">Key performance indicators</div>
           </div>
+          <button class="btn-close notify-close" type="button" aria-label="Close overall score"><svg data-lucide="x"></svg></button>
         </div>
         <div class="pop-body notify-panel">
           <div class="notify-metrics">
@@ -278,6 +283,7 @@
             <div class="pop-head-title">Smart Alerts</div>
             <div class="pop-head-sub">AI-predicted trends &amp; opportunities</div>
           </div>
+          <button class="btn-close alerts-close" type="button" aria-label="Close alerts"><svg data-lucide="x"></svg></button>
         </div>
         <div class="pop-body alerts-panel">
           <div class="alerts-list" id="alerts-list"></div>
@@ -293,7 +299,7 @@
             <div class="report-overlay-title" id="report-overlay-title">System Performance Snapshot</div>
             <div class="report-overlay-subtitle">PDF · Generated Feb 17, 2026</div>
           </div>
-          <button class="report-overlay-close" type="button" data-report-close>Close</button>
+          <button class="btn-close report-overlay-close" type="button" data-report-close aria-label="Close"><svg data-lucide="x"></svg></button>
         </header>
         <div class="report-overlay-body">
           <section class="report-preview">
@@ -370,9 +376,7 @@
               Build healthcare BI reports by selecting a template and optional data packs.
             </div>
           </div>
-          <button class="report-generator-close" type="button" data-report-generator-close>
-            Close
-          </button>
+          <button class="btn-close report-generator-close" type="button" data-report-generator-close aria-label="Close"><svg data-lucide="x"></svg></button>
         </header>
 
         <div class="report-generator-body">
@@ -482,68 +486,79 @@
     </div>
 
     <section class="ai-panel" id="ai-panel" aria-hidden="true">
+      <button class="ai-panel-close" id="ai-close" type="button" aria-label="Close AI panel">
+        <svg data-lucide="x" width="18" height="18"></svg>
+      </button>
       <div class="ai-panel-inner" role="dialog" aria-modal="true" aria-label="AI Studio">
-        <header class="ai-header">
-          <button class="ghost" id="ai-close" type="button">Close</button>
-        </header>
 
         <section class="ai-home" id="ai-home">
           <div class="ai-hero">
+            <div class="ai-hero-mark" aria-hidden="true"></div>
             <h2>What can I help with?</h2>
           </div>
 
           <form class="ai-composer" id="ai-form">
             <textarea
               id="ai-message"
-              rows="1"
+              rows="2"
               placeholder="Ask anything, or describe the widgets you want to generate…"
               required
             ></textarea>
             <div class="ai-suggest" id="ai-suggest-home" hidden></div>
             <div class="ai-composer-bar">
               <div class="ai-composer-left">
-                <label class="ai-select">
-                  <span>Data</span>
-                  <select id="ai-data-select">
-                    <option value="auto">Auto</option>
-                    <option value="kpis">KPIs</option>
-                    <option value="trends">Trends</option>
-                    <option value="payerMix">Payer Mix</option>
-                    <option value="serviceLines">Service Lines</option>
-                    <option value="facilities">Facilities</option>
-                    <option value="quality">Quality</option>
-                    <option value="operations">Operations</option>
-                    <option value="revenueCycle">Revenue Cycle</option>
-                    <option value="careGaps">Care Gaps</option>
-                  </select>
-                </label>
-                <label class="ai-select">
-                  <span>Viz</span>
-                  <select id="ai-viz-select">
-                    <option value="auto">Auto</option>
-                    <option value="line">Line</option>
-                    <option value="bar">Bar</option>
-                    <option value="table">Table</option>
-                    <option value="note">Note</option>
-                  </select>
-                </label>
+                <button class="ai-pill" type="button" aria-label="Deep analysis mode">
+                  <div class="ai-pill-dot" aria-hidden="true"></div>
+                  Deep Analysis
+                </button>
+                <button class="ai-icon" type="button" aria-label="Attach file">
+                  <svg data-lucide="paperclip" width="16" height="16"></svg>
+                </button>
+                <button class="ai-icon" type="button" aria-label="Data sources">
+                  <svg data-lucide="database" width="16" height="16"></svg>
+                </button>
               </div>
               <div class="ai-composer-right">
-                <button class="ai-send" type="submit" aria-label="Send">
-                  <span aria-hidden="true">Send</span>
+                <button class="ai-icon" type="button" aria-label="Context layers">
+                  <svg data-lucide="layers" width="16" height="16"></svg>
                 </button>
+                <button class="ai-icon" type="button" aria-label="Voice input">
+                  <svg data-lucide="mic" width="16" height="16"></svg>
+                </button>
+                <button class="ai-send" type="submit" aria-label="Send message">
+                  <svg data-lucide="arrow-up" width="16" height="16"></svg>
+                </button>
+              </div>
+            </div>
+            <div class="ai-composer-info">
+              <span class="ai-info-text">Responses use your connected healthcare data</span>
+              <div class="ai-info-right">
+                <div class="ai-info-dots" aria-hidden="true">
+                  <span class="ai-info-dot" style="background: var(--accent);"></span>
+                  <span class="ai-info-dot" style="background: #8b5cf6;"></span>
+                  <span class="ai-info-dot" style="background: var(--success);"></span>
+                </div>
+                <svg data-lucide="chevron-right" width="14" height="14"></svg>
               </div>
             </div>
           </form>
 
-          <div class="ai-examples">
-            <div class="ai-examples-title">Examples of queries:</div>
-            <div class="ai-chips" id="ai-chips">
-              <button class="ai-chip" type="button">Create a readmission trend widget</button>
-              <button class="ai-chip" type="button">Generate payer mix bar chart</button>
-              <button class="ai-chip" type="button">Show a facility benchmarking table</button>
-              <button class="ai-chip" type="button">Summarize risks in one paragraph</button>
-            </div>
+          <div class="ai-chips" id="ai-chips">
+            <button class="ai-chip ai-suggestion-card" type="button" data-query="Show readmission and LOS trend charts">
+              <svg class="ai-suggestion-icon" data-lucide="trending-up" width="20" height="20"></svg>
+              <span class="ai-suggestion-title">Analyze Trends</span>
+              <span class="ai-suggestion-desc">Readmission rates, LOS, and revenue over time.</span>
+            </button>
+            <button class="ai-chip ai-suggestion-card" type="button" data-query="Build an executive KPI dashboard with key metrics">
+              <svg class="ai-suggestion-icon" data-lucide="layout-dashboard" width="20" height="20"></svg>
+              <span class="ai-suggestion-title">Build Dashboard</span>
+              <span class="ai-suggestion-desc">Generate KPI widgets and facility benchmarks.</span>
+            </button>
+            <button class="ai-chip ai-suggestion-card" type="button" data-query="Compare payer mix and service line performance">
+              <svg class="ai-suggestion-icon" data-lucide="git-compare" width="20" height="20"></svg>
+              <span class="ai-suggestion-title">Compare Metrics</span>
+              <span class="ai-suggestion-desc">Benchmark payers, quality scores, and service lines.</span>
+            </button>
           </div>
         </section>
 
@@ -561,55 +576,54 @@
             <div class="ai-body" id="ai-body"></div>
           </div>
           <form class="ai-chat-form" id="ai-chat-form">
-            <div class="ai-chat-composer">
+            <div class="ai-composer ai-chat-composer">
               <div class="ai-chat-input">
-                <input
-                  type="text"
+                <textarea
                   id="ai-chat-message"
-                  placeholder="Ask me anything..."
+                  rows="2"
+                  placeholder="Ask me anything…"
                   required
-                />
+                ></textarea>
                 <div class="ai-suggest" id="ai-suggest-chat" hidden></div>
               </div>
-              <div class="ai-chat-actions">
-                <div class="ai-chat-selects">
-                  <label class="ai-select">
-                    <span>Data</span>
-                    <select id="ai-chat-data">
-                      <option value="auto">Auto</option>
-                      <option value="kpis">KPIs</option>
-                      <option value="trends">Trends</option>
-                      <option value="payerMix">Payer Mix</option>
-                      <option value="serviceLines">Service Lines</option>
-                      <option value="facilities">Facilities</option>
-                      <option value="quality">Quality</option>
-                      <option value="operations">Operations</option>
-                      <option value="revenueCycle">Revenue Cycle</option>
-                      <option value="careGaps">Care Gaps</option>
-                    </select>
-                  </label>
-                  <label class="ai-select">
-                    <span>Viz</span>
-                    <select id="ai-chat-viz">
-                      <option value="auto">Auto</option>
-                      <option value="line">Line</option>
-                      <option value="bar">Bar</option>
-                      <option value="table">Table</option>
-                      <option value="note">Note</option>
-                    </select>
-                  </label>
+              <div class="ai-composer-bar">
+                <div class="ai-composer-left">
+                  <button class="ai-pill" type="button" aria-label="Deep analysis mode">
+                    <div class="ai-pill-dot" aria-hidden="true"></div>
+                    Deep Analysis
+                  </button>
+                  <button class="ai-icon" type="button" aria-label="Attach file">
+                    <svg data-lucide="paperclip" width="16" height="16"></svg>
+                  </button>
+                  <button class="ai-icon" type="button" aria-label="Data sources">
+                    <svg data-lucide="database" width="16" height="16"></svg>
+                  </button>
                 </div>
-                <div class="ai-chat-actions-right">
-                  <button class="ai-icon" type="button">Attach</button>
-                  <button class="ai-icon" type="button">Voice</button>
-                  <button class="ai-send" type="submit">Send</button>
+                <div class="ai-composer-right">
+                  <button class="ai-icon" type="button" aria-label="Context layers">
+                    <svg data-lucide="layers" width="16" height="16"></svg>
+                  </button>
+                  <button class="ai-icon" type="button" aria-label="Voice input">
+                    <svg data-lucide="mic" width="16" height="16"></svg>
+                  </button>
+                  <button class="ai-send" type="submit" aria-label="Send message">
+                    <svg data-lucide="arrow-up" width="16" height="16"></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="ai-composer-info">
+                <span class="ai-info-text">Responses use your connected healthcare data</span>
+                <div class="ai-info-right">
+                  <div class="ai-info-dots" aria-hidden="true">
+                    <span class="ai-info-dot" style="background: var(--accent);"></span>
+                    <span class="ai-info-dot" style="background: #8b5cf6;"></span>
+                    <span class="ai-info-dot" style="background: var(--success);"></span>
+                  </div>
+                  <svg data-lucide="chevron-right" width="14" height="14"></svg>
                 </div>
               </div>
             </div>
           </form>
-          <div class="ai-chat-footer">
-            AI outputs may be inaccurate. Please validate critical information.
-          </div>
         </section>
       </div>
     </section>
