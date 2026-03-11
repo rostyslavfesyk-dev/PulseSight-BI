@@ -4411,7 +4411,7 @@ h3,
   }
   .action-dock {
     left: 50%;
-    bottom: 16px;
+    bottom: 8px;
     padding: 10px 12px;
     gap: 10px;
   }
@@ -4427,7 +4427,7 @@ body.ai-open .page {
 .action-dock {
   position: fixed;
   left: 50%;
-  bottom: 22px;
+  bottom: 8px;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
