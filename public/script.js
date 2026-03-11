@@ -93,9 +93,12 @@ const alertsBadge = document.getElementById("alerts-badge");
 const dashboardKpis = document.getElementById("dashboard-kpis");
 const dashboardGrid = document.getElementById("dashboard-grid");
 const modeButtons = document.querySelectorAll("[data-dashboard-mode]");
-const customQueryForm = document.getElementById("custom-query");
-const customQueryInput = document.getElementById("custom-query-input");
-const customQueryHint = document.getElementById("custom-query-hint");
+const customBuilder = document.getElementById("custom-builder");
+const customBuilderTitle = document.getElementById("custom-builder-title");
+const customBuilderName = document.getElementById("custom-builder-name");
+const customBuilderInput = document.getElementById("custom-builder-input");
+const customBuilderApply = document.getElementById("custom-builder-apply");
+const customBuilderDelete = document.getElementById("custom-builder-delete");
 const addWidgetButton = document.getElementById("add-widget");
 const widgetPicker = document.getElementById("widget-picker");
 const widgetPickerGrid = document.getElementById("widget-picker-grid");
@@ -131,6 +134,9 @@ let currentDashboardMode = "executive";
 let currentDashboardConfig = null;
 let reportTimers = [];
 let customWidgetCount = 0;
+let customDashboards = [];
+let activeCustomDashboardId = null;
+let editingCustomId = null;
 let selectedReportType = null;
 let selectedReportData = new Set();
 let pendingClarification = null;
@@ -1126,16 +1132,8 @@ const buildSparkSvg = (data, direction, uid) => {
   const line = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
   const area = `${line} L${W},${H} L0,${H} Z`;
   const stroke = direction === "up" ? "#16a34a" : "#dc2626";
-  const gid = `sg${uid}`;
   return `<svg class="kpi-spark-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
-    <defs>
-      <linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>
-        <stop offset="100%" stop-color="${stroke}" stop-opacity="0"/>
-      </linearGradient>
-    </defs>
-    <path d="${area}" fill="url(#${gid})"/>
-    <path d="${line}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="${line}" fill="none" stroke="${stroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
   </svg>`;
 };
 
@@ -1146,16 +1144,12 @@ const renderKpis = (kpis = []) => {
     const el = document.createElement("article");
     el.className = "kpi";
     const [delta = "", vsPart = ""] = (kpi.trendText || "").split(" vs ");
-    const arrow = kpi.direction === "up" ? "▲" : "▼";
+    const arrow = kpi.direction === "up" ? "↑" : "↓";
     const sparkHtml = buildSparkSvg(kpi.spark, kpi.direction, i);
     el.innerHTML = `
       <span class="kpi-label">${kpi.label}</span>
-      <div class="kpi-value-row">
-        <strong>${kpi.value}</strong>
-        <span class="kpi-badge ${kpi.direction}">${arrow} ${delta}</span>
-      </div>
-      ${vsPart ? `<p class="kpi-vs">vs. ${vsPart}</p>` : ""}
-      ${sparkHtml}
+      <strong>${kpi.value}</strong>
+      <span class="kpi-trend ${kpi.direction}">${arrow} ${delta}${vsPart ? ` <span class="kpi-vs-inline">vs ${vsPart}</span>` : ""}</span>
     `;
     dashboardKpis.appendChild(el);
   });
@@ -2230,27 +2224,142 @@ const renderDashboard = (modeKey, options = {}) => {
   currentDashboardMode = modeKey;
 };
 
-const toggleCustomQuery = (isVisible) => {
-  if (!customQueryForm) return;
-  if (isVisible) {
-    customQueryForm.hidden = false;
-    requestAnimationFrame(() => customQueryForm.classList.add("custom-query--open"));
-    if (customQueryInput) {
-      customQueryInput.focus();
-      customQueryInput.select();
-    }
+const invalidInput = (el) => {
+  if (!el) return;
+  el.classList.add("custom-input-invalid");
+  el.focus();
+  setTimeout(() => el.classList.remove("custom-input-invalid"), 600);
+};
+
+const buildDashboardFromQuery = (query) => {
+  const base = buildExecutiveConfig(dataStore || {});
+  const modeMatch = resolveModeFromQuery(query);
+  if (modeMatch) {
+    const modeConfig = buildDashboardConfig(modeMatch, dataStore || {});
+    base.kpis = modeConfig.kpis;
+    base.cards = modeConfig.cards;
   } else {
-    customQueryForm.classList.remove("custom-query--open");
-    customQueryForm.addEventListener(
-      "transitionend",
-      () => {
-        if (!customQueryForm.classList.contains("custom-query--open")) {
-          customQueryForm.hidden = true;
-        }
-      },
-      { once: true }
-    );
+    const queryCard = buildCustomCardFromQuery(query);
+    if (queryCard && base.cards[queryCard.index]) {
+      base.cards[queryCard.index] = queryCard.card;
+    }
   }
+  return base;
+};
+
+const renderCustomTabs = () => {
+  const modeActions = document.querySelector(".mode-actions");
+  if (!modeActions) return;
+  modeActions.querySelectorAll(".custom-tab-item").forEach((el) => el.remove());
+  const anchor = modeActions.querySelector('[data-dashboard-mode="custom"]');
+  customDashboards.forEach((dashboard) => {
+    const item = document.createElement("div");
+    item.className = "custom-tab-item" + (activeCustomDashboardId === dashboard.id ? " active" : "");
+    item.dataset.customId = dashboard.id;
+
+    const nameBtn = document.createElement("button");
+    nameBtn.type = "button";
+    nameBtn.className = "custom-tab-name";
+    nameBtn.textContent = dashboard.name;
+    nameBtn.addEventListener("click", () => switchToCustomDashboard(dashboard.id));
+
+    const controls = document.createElement("div");
+    controls.className = "custom-tab-controls";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "custom-tab-ctrl custom-tab-edit";
+    editBtn.title = "Edit dashboard";
+    editBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`;
+    editBtn.addEventListener("click", (e) => { e.stopPropagation(); openCustomBuilderForEdit(dashboard.id); });
+
+    controls.appendChild(editBtn);
+    item.appendChild(nameBtn);
+    item.appendChild(controls);
+    if (anchor) modeActions.insertBefore(item, anchor);
+    else modeActions.appendChild(item);
+  });
+};
+
+const switchToCustomDashboard = (id) => {
+  const dashboard = customDashboards.find((d) => d.id === id);
+  if (!dashboard) return;
+  activeCustomDashboardId = id;
+  currentDashboardConfig = dashboard.config;
+  currentDashboardMode = "custom";
+  modeButtons.forEach((btn) => btn.classList.remove("active"));
+  document.querySelectorAll(".custom-tab-item").forEach((el) => {
+    el.classList.toggle("active", el.dataset.customId === id);
+  });
+  renderKpis(dashboard.config.kpis);
+  renderCards(dashboard.config.cards);
+  revealDashboardBlocks();
+};
+
+const deleteCustomDashboard = (id) => {
+  const idx = customDashboards.findIndex((d) => d.id === id);
+  if (idx === -1) return;
+  customDashboards.splice(idx, 1);
+  if (activeCustomDashboardId === id) {
+    activeCustomDashboardId = null;
+    setActiveModeButton("executive");
+    renderDashboard("executive");
+  }
+  renderCustomTabs();
+};
+
+const openCustomBuilder = () => {
+  editingCustomId = null;
+  if (customBuilderTitle) customBuilderTitle.textContent = "New Dashboard";
+  if (customBuilderName) customBuilderName.value = "";
+  if (customBuilderInput) customBuilderInput.value = "";
+  if (customBuilderApply) customBuilderApply.textContent = "Create dashboard";
+  if (customBuilderDelete) customBuilderDelete.hidden = true;
+  if (customBuilder) customBuilder.hidden = false;
+  if (typeof lucide !== "undefined") lucide.createIcons();
+  if (customBuilderName) customBuilderName.focus();
+};
+
+const openCustomBuilderForEdit = (id) => {
+  const dashboard = customDashboards.find((d) => d.id === id);
+  if (!dashboard) return;
+  editingCustomId = id;
+  if (customBuilderTitle) customBuilderTitle.textContent = "Edit Dashboard";
+  if (customBuilderName) customBuilderName.value = dashboard.name;
+  if (customBuilderInput) customBuilderInput.value = dashboard.query;
+  if (customBuilderApply) customBuilderApply.textContent = "Save changes";
+  if (customBuilderDelete) customBuilderDelete.hidden = false;
+  if (customBuilder) customBuilder.hidden = false;
+  if (typeof lucide !== "undefined") lucide.createIcons();
+  if (customBuilderName) customBuilderName.focus();
+};
+
+const closeCustomBuilder = () => {
+  if (customBuilder) customBuilder.hidden = true;
+  if (customBuilderDelete) customBuilderDelete.hidden = true;
+  editingCustomId = null;
+  if (customBuilderApply) customBuilderApply.textContent = "Create dashboard";
+};
+
+const applyCustomBuilder = () => {
+  const name = customBuilderName?.value?.trim();
+  const query = customBuilderInput?.value?.trim();
+  if (!name) { invalidInput(customBuilderName); return; }
+  if (!query) { invalidInput(customBuilderInput); return; }
+
+  const id = editingCustomId || `custom_${Date.now()}`;
+  const config = buildDashboardFromQuery(query);
+
+  if (editingCustomId) {
+    const idx = customDashboards.findIndex((d) => d.id === editingCustomId);
+    if (idx !== -1) customDashboards[idx] = { id, name, query, config };
+  } else {
+    customDashboards.push({ id, name, query, config });
+  }
+
+  renderCustomTabs();
+  switchToCustomDashboard(id);
+  closeCustomBuilder();
 };
 
 const buildNewWidgetCard = () => {
@@ -2405,11 +2514,7 @@ const openWidgetPicker = async () => {
     option.className = "widget-option";
     const preview = buildCard(template.card);
     preview.classList.add("widget-preview-card");
-    const label = document.createElement("div");
-    label.className = "widget-option-label";
-    label.textContent = template.label;
     option.appendChild(preview);
-    option.appendChild(label);
     option.addEventListener("click", () => {
       addWidgetFromTemplate(template.card);
       closeWidgetPicker();
@@ -2550,7 +2655,6 @@ const applyCustomRequest = (query) => {
   if (modeMatch) {
     setActiveModeButton(modeMatch);
     renderDashboard(modeMatch);
-    toggleCustomQuery(false);
     return;
   }
 
@@ -2735,6 +2839,155 @@ const setActiveModeButton = (modeKey) => {
   });
 };
 
+// ─── Chat Memory ─────────────────────────────────────────────────────────────
+const CHATS_STORAGE_KEY = "pulsesight_chats";
+let chatSessions = [];
+let activeChatId = null;
+let chatSearchQuery = "";
+const chatListEl = document.getElementById("chat-list");
+const chatNewBtn = document.getElementById("chat-new-btn");
+const chatSearchEl = document.getElementById("chat-search");
+
+const loadChatSessions = () => {
+  try {
+    const raw = localStorage.getItem(CHATS_STORAGE_KEY);
+    chatSessions = raw ? JSON.parse(raw) : [];
+  } catch { chatSessions = []; }
+};
+
+const saveChatSessions = () => {
+  try { localStorage.setItem(CHATS_STORAGE_KEY, JSON.stringify(chatSessions)); } catch {}
+};
+
+const createChatSession = () => {
+  const id = `chat_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const session = { id, title: "New Chat", messages: [], createdAt: Date.now(), updatedAt: Date.now() };
+  chatSessions.unshift(session);
+  activeChatId = id;
+  saveChatSessions();
+  renderChatSidebar();
+  return session;
+};
+
+const ensureActiveSession = () => {
+  if (!activeChatId || !chatSessions.find((s) => s.id === activeChatId)) createChatSession();
+};
+
+const addMessageToActiveSession = (text, role) => {
+  const session = chatSessions.find((s) => s.id === activeChatId);
+  if (!session) return;
+  session.messages.push({ role, text, timestamp: Date.now() });
+  session.updatedAt = Date.now();
+  if (role === "user" && session.title === "New Chat")
+    session.title = text.length > 48 ? text.slice(0, 48) + "…" : text;
+  saveChatSessions();
+  renderChatSidebar();
+};
+
+const switchToSession = (id) => {
+  activeChatId = id;
+  const session = chatSessions.find((s) => s.id === id);
+  if (!session) return;
+  aiBody.innerHTML = "";
+  pendingClarification = null;
+  session.messages.forEach((msg) => {
+    const el = document.createElement("div");
+    el.className = `message ${msg.role}`;
+    el.textContent = msg.text;
+    aiBody.appendChild(el);
+  });
+  aiBody.scrollTop = aiBody.scrollHeight;
+  setMode(session.messages.length ? "chat" : "home");
+  renderChatSidebar();
+};
+
+const deleteSession = (id) => {
+  chatSessions = chatSessions.filter((s) => s.id !== id);
+  saveChatSessions();
+  if (activeChatId === id) {
+    activeChatId = null;
+    aiBody.innerHTML = "";
+    pendingClarification = null;
+    chatSessions.length ? switchToSession(chatSessions[0].id) : setMode("home");
+  }
+  renderChatSidebar();
+};
+
+const groupSessionsByDate = (sessions = chatSessions) => {
+  const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);
+  const startOfYesterday = new Date(startOfToday - 86400000);
+  const groups = [{ label: "Today", items: [] }, { label: "Yesterday", items: [] }, { label: "Older", items: [] }];
+  sessions.forEach((s) => {
+    if (s.updatedAt >= startOfToday.getTime()) groups[0].items.push(s);
+    else if (s.updatedAt >= startOfYesterday.getTime()) groups[1].items.push(s);
+    else groups[2].items.push(s);
+  });
+  return groups.filter((g) => g.items.length > 0);
+};
+
+const renderChatSidebar = () => {
+  if (!chatListEl) return;
+  chatListEl.innerHTML = "";
+  const query = chatSearchQuery.trim().toLowerCase();
+  const filtered = query
+    ? chatSessions.filter((s) => s.title.toLowerCase().includes(query))
+    : chatSessions;
+  const groups = groupSessionsByDate(filtered);
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "chat-list-empty";
+    empty.textContent = query ? "No matching chats" : "No chats yet";
+    chatListEl.appendChild(empty);
+    return;
+  }
+  groups.forEach(({ label, items }) => {
+    const groupEl = document.createElement("div");
+    groupEl.className = "chat-group";
+    const labelEl = document.createElement("div");
+    labelEl.className = "chat-group-label";
+    labelEl.textContent = label;
+    groupEl.appendChild(labelEl);
+    items.forEach((session) => {
+      const item = document.createElement("button");
+      item.className = "chat-item" + (session.id === activeChatId ? " active" : "");
+      item.type = "button";
+      const titleEl = document.createElement("span");
+      titleEl.className = "chat-item-title";
+      titleEl.textContent = session.title;
+      const deleteBtn = document.createElement("button");
+      deleteBtn.className = "chat-item-delete";
+      deleteBtn.type = "button";
+      deleteBtn.setAttribute("aria-label", "Delete chat");
+      deleteBtn.innerHTML = `<svg data-lucide="trash-2" width="13" height="13"></svg>`;
+      deleteBtn.addEventListener("click", (e) => { e.stopPropagation(); deleteSession(session.id); });
+      item.appendChild(titleEl);
+      item.appendChild(deleteBtn);
+      item.addEventListener("click", () => switchToSession(session.id));
+      groupEl.appendChild(item);
+    });
+    chatListEl.appendChild(groupEl);
+  });
+  if (typeof lucide !== "undefined") lucide.createIcons();
+};
+
+loadChatSessions();
+renderChatSidebar();
+
+chatSearchEl?.addEventListener("input", (e) => {
+  chatSearchQuery = e.target.value;
+  renderChatSidebar();
+});
+
+chatNewBtn?.addEventListener("click", () => {
+  activeChatId = null;
+  aiBody.innerHTML = "";
+  pendingClarification = null;
+  if (chatSearchEl) { chatSearchEl.value = ""; chatSearchQuery = ""; }
+  setMode("home");
+  renderChatSidebar();
+});
+// ─── End Chat Memory ──────────────────────────────────────────────────────────
+
 const addMessage = (text, role) => {
   if (visualsOnly) return;
   const message = document.createElement("div");
@@ -2742,6 +2995,7 @@ const addMessage = (text, role) => {
   message.textContent = text;
   aiBody.appendChild(message);
   aiBody.scrollTop = aiBody.scrollHeight;
+  addMessageToActiveSession(text, role);
 };
 
 const buildSuggestions = (message = "") => {
@@ -3078,12 +3332,13 @@ revealDashboardBlocks();
 modeButtons.forEach((button) => {
   button.addEventListener("click", () => {
     const mode = button.dataset.dashboardMode || "executive";
-    setActiveModeButton(mode);
     if (mode === "custom") {
-      toggleCustomQuery(true);
+      openCustomBuilder();
       return;
     }
-    toggleCustomQuery(false);
+    activeCustomDashboardId = null;
+    document.querySelectorAll(".custom-tab-item").forEach((el) => el.classList.remove("active"));
+    setActiveModeButton(mode);
     renderDashboard(mode);
   });
 });
@@ -3103,14 +3358,23 @@ document.addEventListener("keydown", (event) => {
 });
 
 
-customQueryForm?.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const query = customQueryInput?.value?.trim();
-  if (!query) return;
-  setActiveModeButton("custom");
-  toggleCustomQuery(true);
-  applyCustomRequest(query);
-  if (customQueryHint) customQueryHint.textContent = `Showing results for: "${query}"`;
+customBuilderApply?.addEventListener("click", applyCustomBuilder);
+
+document.querySelectorAll("[data-custom-close]").forEach((btn) => {
+  btn.addEventListener("click", closeCustomBuilder);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && customBuilder && !customBuilder.hidden) {
+    closeCustomBuilder();
+  }
+});
+
+customBuilderDelete?.addEventListener("click", () => {
+  if (editingCustomId) {
+    deleteCustomDashboard(editingCustomId);
+    closeCustomBuilder();
+  }
 });
 
 document.querySelectorAll(".reports-file").forEach((item) => {
@@ -3558,6 +3822,7 @@ const renderCombinedAiMessage = (messageEl, answerText, widgets, suggestions) =>
     const answer = document.createElement("p");
     answer.textContent = answerText;
     textBlock.appendChild(answer);
+    addMessageToActiveSession(answerText, "ai");
   }
 
   const summaryBlocks = buildAiSummaryText("", widgets, { includeAnswer: false });
@@ -3758,6 +4023,7 @@ const buildFallbackWidget = (prefs = {}) => {
 };
 
 const sendMessage = async (message) => {
+  ensureActiveSession();
   try {
     const isFirstChatMessage = !aiBody?.querySelector(".message.user");
     addMessage(message, "user");

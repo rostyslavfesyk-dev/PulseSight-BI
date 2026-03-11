@@ -89,24 +89,7 @@
           </div>
         </section>
 
-        <section class="dashboard-modes">
-          <form class="custom-query" id="custom-query" hidden>
-            <label class="custom-query-label" for="custom-query-input">Custom query</label>
-            <div class="custom-query-field">
-              <input
-                id="custom-query-input"
-                name="custom-query-input"
-                type="text"
-                placeholder="e.g. payer mix, readmission trend, facility benchmark"
-                autocomplete="off"
-              />
-              <button class="custom-query-submit" type="submit">Apply</button>
-            </div>
-            <div class="custom-query-hint" id="custom-query-hint">
-              Tip: use keywords like "payer", "readmission", "LOS", or "revenue cycle".
-            </div>
-          </form>
-        </section>
+        <section class="dashboard-modes"></section>
 
         <section class="kpi-grid" id="dashboard-kpis"></section>
 
@@ -491,6 +474,25 @@
       </button>
       <div class="ai-panel-inner" role="dialog" aria-modal="true" aria-label="AI Studio">
 
+        <aside class="chat-sidebar" id="chat-sidebar">
+          <div class="chat-sidebar-top">
+            <div class="chat-sidebar-header">
+              <span class="chat-sidebar-title">Chats</span>
+            </div>
+            <div class="chat-search-wrap">
+              <svg class="chat-search-icon" data-lucide="search" width="13" height="13"></svg>
+              <input class="chat-search" id="chat-search" type="text" placeholder="Search chats…" autocomplete="off" spellcheck="false" />
+            </div>
+            <button class="chat-new-btn" id="chat-new-btn" type="button">
+              <svg data-lucide="plus" width="14" height="14"></svg>
+              New Chat <span class="chat-new-sparkle">✦</span>
+            </button>
+          </div>
+          <div class="chat-list" id="chat-list"></div>
+        </aside>
+
+        <div class="ai-panel-content">
+
         <section class="ai-home" id="ai-home">
           <div class="ai-hero">
             <div class="ai-hero-mark" aria-hidden="true"></div>
@@ -507,21 +509,11 @@
             <div class="ai-suggest" id="ai-suggest-home" hidden></div>
             <div class="ai-composer-bar">
               <div class="ai-composer-left">
-                <button class="ai-pill" type="button" aria-label="Deep analysis mode">
-                  <div class="ai-pill-dot" aria-hidden="true"></div>
-                  Deep Analysis
-                </button>
                 <button class="ai-icon" type="button" aria-label="Attach file">
                   <svg data-lucide="paperclip" width="16" height="16"></svg>
                 </button>
-                <button class="ai-icon" type="button" aria-label="Data sources">
-                  <svg data-lucide="database" width="16" height="16"></svg>
-                </button>
               </div>
               <div class="ai-composer-right">
-                <button class="ai-icon" type="button" aria-label="Context layers">
-                  <svg data-lucide="layers" width="16" height="16"></svg>
-                </button>
                 <button class="ai-icon" type="button" aria-label="Voice input">
                   <svg data-lucide="mic" width="16" height="16"></svg>
                 </button>
@@ -532,14 +524,6 @@
             </div>
             <div class="ai-composer-info">
               <span class="ai-info-text">Responses use your connected healthcare data</span>
-              <div class="ai-info-right">
-                <div class="ai-info-dots" aria-hidden="true">
-                  <span class="ai-info-dot" style="background: var(--accent);"></span>
-                  <span class="ai-info-dot" style="background: #8b5cf6;"></span>
-                  <span class="ai-info-dot" style="background: var(--success);"></span>
-                </div>
-                <svg data-lucide="chevron-right" width="14" height="14"></svg>
-              </div>
             </div>
           </form>
 
@@ -588,21 +572,11 @@
               </div>
               <div class="ai-composer-bar">
                 <div class="ai-composer-left">
-                  <button class="ai-pill" type="button" aria-label="Deep analysis mode">
-                    <div class="ai-pill-dot" aria-hidden="true"></div>
-                    Deep Analysis
-                  </button>
                   <button class="ai-icon" type="button" aria-label="Attach file">
                     <svg data-lucide="paperclip" width="16" height="16"></svg>
                   </button>
-                  <button class="ai-icon" type="button" aria-label="Data sources">
-                    <svg data-lucide="database" width="16" height="16"></svg>
-                  </button>
                 </div>
                 <div class="ai-composer-right">
-                  <button class="ai-icon" type="button" aria-label="Context layers">
-                    <svg data-lucide="layers" width="16" height="16"></svg>
-                  </button>
                   <button class="ai-icon" type="button" aria-label="Voice input">
                     <svg data-lucide="mic" width="16" height="16"></svg>
                   </button>
@@ -613,20 +587,55 @@
               </div>
               <div class="ai-composer-info">
                 <span class="ai-info-text">Responses use your connected healthcare data</span>
-                <div class="ai-info-right">
-                  <div class="ai-info-dots" aria-hidden="true">
-                    <span class="ai-info-dot" style="background: var(--accent);"></span>
-                    <span class="ai-info-dot" style="background: #8b5cf6;"></span>
-                    <span class="ai-info-dot" style="background: var(--success);"></span>
-                  </div>
-                  <svg data-lucide="chevron-right" width="14" height="14"></svg>
-                </div>
               </div>
             </div>
           </form>
         </section>
+
+        </div><!-- /.ai-panel-content -->
       </div>
     </section>
+
+    <div class="custom-builder" id="custom-builder" hidden>
+      <div class="custom-builder-backdrop" data-custom-close></div>
+      <div class="custom-builder-panel" role="dialog" aria-modal="true" aria-label="Build custom dashboard">
+        <header class="custom-builder-header">
+          <div>
+            <div class="custom-builder-title" id="custom-builder-title">New Dashboard</div>
+            <div class="custom-builder-sub">Name your dashboard and describe what data to show.</div>
+          </div>
+          <button class="btn-close" type="button" data-custom-close aria-label="Close"><svg data-lucide="x"></svg></button>
+        </header>
+        <div class="custom-builder-body">
+          <div class="custom-builder-field-group">
+            <label class="custom-builder-label" for="custom-builder-name">Dashboard name</label>
+            <input
+              type="text"
+              id="custom-builder-name"
+              class="custom-builder-input"
+              placeholder="e.g. Revenue Overview, My KPIs…"
+              autocomplete="off"
+              maxlength="40"
+            />
+          </div>
+          <div class="custom-builder-field-group">
+            <label class="custom-builder-label" for="custom-builder-input">Query</label>
+            <textarea
+              id="custom-builder-input"
+              class="custom-builder-input custom-builder-query"
+              placeholder="e.g. payer mix, readmission trend, facility benchmark"
+              autocomplete="off"
+              rows="3"
+            ></textarea>
+            <span class="custom-builder-hint">Use keywords like "payer", "readmission", "LOS", or "revenue cycle".</span>
+          </div>
+        </div>
+        <footer class="custom-builder-footer">
+          <button class="reports-action custom-builder-delete" id="custom-builder-delete" type="button" hidden>Delete dashboard</button>
+          <button class="reports-action primary custom-builder-apply" id="custom-builder-apply" type="button">Create dashboard</button>
+        </footer>
+      </div>
+    </div>
 
     <script src="script.js"></script>
   </body>
