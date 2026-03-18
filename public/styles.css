@@ -2678,6 +2678,10 @@ h3,
   grid-column: span 1;
 }
 
+#dashboard-grid .card.fullwidth {
+  grid-column: span 2;
+}
+
 .card.placeholder {
   text-align: center;
   color: var(--muted);

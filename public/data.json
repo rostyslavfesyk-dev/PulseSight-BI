@@ -35,16 +35,44 @@
     { "service": "Behavioral Health", "discharges": 540, "margin": 2.6 }
   ],
   "facilities": [
-    { "name": "Northview Medical", "capacity": 82, "qualityScore": 92, "margin": 6.4, "readmissionRate": 8.8 },
-    { "name": "Eastwood Memorial", "capacity": 74, "qualityScore": 88, "margin": 4.8, "readmissionRate": 9.7 },
-    { "name": "Harborline", "capacity": 90, "qualityScore": 94, "margin": -1.2, "readmissionRate": 10.5 },
+    {
+      "name": "Northview Medical", "capacity": 82, "qualityScore": 92, "margin": 6.4, "readmissionRate": 8.8, "netRevenueMillion": 5.8,
+      "payerMix": [
+        { "payer": "Commercial", "share": 48 },
+        { "payer": "Medicare", "share": 44 },
+        { "payer": "Medicaid", "share": 6 },
+        { "payer": "Self Pay", "share": 2 }
+      ]
+    },
+    {
+      "name": "Eastwood Memorial", "capacity": 74, "qualityScore": 88, "margin": 4.8, "readmissionRate": 9.7, "netRevenueMillion": 4.4,
+      "payerMix": [
+        { "payer": "Medicare", "share": 28 },
+        { "payer": "Medicaid", "share": 26 },
+        { "payer": "Commercial", "share": 25 },
+        { "payer": "Self Pay", "share": 21 }
+      ]
+    },
+    {
+      "name": "Harborline", "capacity": 90, "qualityScore": 94, "margin": -1.2, "readmissionRate": 10.5, "netRevenueMillion": 7.2,
+      "payerMix": [
+        { "payer": "Medicare", "share": 62 },
+        { "payer": "Medicaid", "share": 20 },
+        { "payer": "Commercial", "share": 12 },
+        { "payer": "Self Pay", "share": 6 }
+      ]
+    },
     { "name": "Summit Rehab", "capacity": 68, "qualityScore": 86, "margin": 3.2, "readmissionRate": 9.1 }
   ],
   "quality": [
     { "metric": "Sepsis Response < 60m", "value": 88, "target": 90 },
     { "metric": "Discharge Planning Compliance", "value": 92, "target": 95 },
     { "metric": "Falls per 1,000 Patient Days", "value": 3.1, "target": 2.8 },
-    { "metric": "CLABSI Rate", "value": 0.8, "target": 0.6 }
+    { "metric": "CLABSI Rate", "value": 0.8, "target": 0.6 },
+    { "metric": "Hand Hygiene Compliance", "value": 94, "target": 95 },
+    { "metric": "Patient Satisfaction (HCAHPS)", "value": 87, "target": 90 },
+    { "metric": "Door-to-Balloon Time < 90m", "value": 82, "target": 85 },
+    { "metric": "Pressure Injury Rate", "value": 1.2, "target": 1.0 }
   ],
   "operations": {
     "edWaitTimeMinutes": 38,
@@ -65,6 +93,9 @@
   "careGaps": [
     { "gap": "Diabetes A1C > 9%", "members": 164, "previousMembers": 192, "trend": "down" },
     { "gap": "Hypertension control", "members": 238, "previousMembers": 241, "trend": "flat" },
-    { "gap": "Colorectal screening", "members": 112, "previousMembers": 96, "trend": "up" }
+    { "gap": "Colorectal screening", "members": 112, "previousMembers": 96, "trend": "up" },
+    { "gap": "Annual Wellness Visit", "members": 189, "previousMembers": 210, "trend": "down" },
+    { "gap": "Mammography Screening", "members": 87, "previousMembers": 102, "trend": "down" },
+    { "gap": "Statin Therapy - ASCVD", "members": 143, "previousMembers": 138, "trend": "up" }
   ]
 }

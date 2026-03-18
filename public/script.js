@@ -475,7 +475,7 @@ const buildSuggestionIndex = (data) => {
   data?.facilities?.forEach((facility) => safePush(facility?.name));
   data?.payerMix?.forEach((payer) => safePush(payer?.payer));
   data?.serviceLines?.forEach((line) => safePush(line?.service));
-  data?.qualityMetrics?.forEach((metric) => safePush(metric?.metric));
+  data?.quality?.forEach((metric) => safePush(metric?.metric));
   data?.careGaps?.forEach((gap) => safePush(gap?.gap));
 
   if (data?.kpis) {
@@ -895,7 +895,7 @@ const generateSmartAlerts = (data) => {
   const alerts = [];
 
   // Quality metrics vs targets
-  const quality = data.qualityMetrics || [];
+  const quality = data.quality || [];
   quality.forEach((q) => {
     const name = (q.metric || "").toLowerCase();
     const lowerIsBetter = name.includes("falls") || name.includes("clabsi") || name.includes("mortality") || name.includes("infection");
@@ -1436,6 +1436,111 @@ const buildList = (items = []) =>
     })
     .join("")}</ul>`;
 
+const buildTreemap = (tiles, opts = {}) => {
+  const W = 1000;
+  const H = 200;
+  const outerGap = 3;
+  const innerGap = 2;
+  const PALETTE = [
+    ['#1e3a8a', '#1e40af', '#2563eb', '#1d4ed8', '#3b82f6'],
+    ['#0c4a6e', '#075985', '#0369a1', '#0284c7', '#0ea5e9'],
+    ['#134e4a', '#115e59', '#0f766e', '#0d9488', '#0891b2'],
+    ['#3b0764', '#4c1d95', '#6d28d9', '#5b21b6', '#7c3aed']
+  ];
+  const formatValue = opts.formatValue || ((v) => `$${parseFloat(v).toFixed(1)}M`);
+  const sorted = [...tiles].sort((a, b) => b.value - a.value);
+  const total = sorted.reduce((s, t) => s + t.value, 0);
+  if (!total) return '';
+
+  const binaryLayout = (items, x, y, w, h) => {
+    const rects = [];
+    const recurse = (its, rx, ry, rw, rh) => {
+      if (!its.length) return;
+      if (its.length === 1) { rects.push({ item: its[0], x: rx, y: ry, w: rw, h: rh }); return; }
+      const iTotal = its.reduce((s, i) => s + i.value, 0);
+      let runSum = 0, splitIdx = 1;
+      for (let i = 0; i < its.length - 1; i++) {
+        runSum += its[i].value;
+        if (runSum >= iTotal / 2) { splitIdx = i + 1; break; }
+      }
+      const ratio = its.slice(0, splitIdx).reduce((s, i) => s + i.value, 0) / iTotal;
+      if (rw >= rh) {
+        recurse(its.slice(0, splitIdx), rx, ry, rw * ratio, rh);
+        recurse(its.slice(splitIdx), rx + rw * ratio, ry, rw * (1 - ratio), rh);
+      } else {
+        recurse(its.slice(0, splitIdx), rx, ry, rw, rh * ratio);
+        recurse(its.slice(splitIdx), rx, ry + rh * ratio, rw, rh * (1 - ratio));
+      }
+    };
+    recurse(items, x, y, w, h);
+    return rects;
+  };
+
+  // Helpers: convert viewBox coords → CSS percentage strings
+  const px = (v) => `${(v / W * 100).toFixed(3)}%`;
+  const py = (v) => `${(v / H * 100).toFixed(3)}%`;
+  const labelDiv = (lx, ly, lw, lh, lines) =>
+    `<div style="position:absolute;left:${px(lx)};top:${py(ly)};width:${px(lw)};height:${py(lh)};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;pointer-events:none;overflow:hidden;padding:3px">${lines}</div>`;
+
+  const parentRects = binaryLayout(sorted, 0, 0, W, H);
+  let svgRects = '';
+  let htmlLabels = '';
+
+  parentRects.forEach((r) => {
+    const { item, x, y, w, h } = r;
+    const colorIdx = sorted.findIndex(s => s === item);
+    const palette = PALETTE[colorIdx % PALETTE.length];
+    const ox = x + outerGap / 2, oy = y + outerGap / 2;
+    const ow = w - outerGap, oh = h - outerGap;
+
+    svgRects += `<rect x="${ox.toFixed(1)}" y="${oy.toFixed(1)}" width="${ow.toFixed(1)}" height="${oh.toFixed(1)}" fill="${palette[0]}" rx="3"/>`;
+
+    const hasChildren = item.children && item.children.length > 0;
+    if (hasChildren && ow > 60 && oh > 70) {
+      const headerH = Math.min(32, oh * 0.22);
+      const pad = 4;
+      const ca = { x: ox + pad, y: oy + headerH + pad, w: ow - pad * 2, h: oh - headerH - pad * 2 };
+
+      if (ca.w > 8 && ca.h > 8) {
+        const sortedC = [...item.children].sort((a, b) => b.value - a.value);
+        binaryLayout(sortedC, ca.x, ca.y, ca.w, ca.h).forEach((cr, ci) => {
+          const cpx = cr.x + innerGap / 2, cpy = cr.y + innerGap / 2;
+          const cpw = Math.max(cr.w - innerGap, 0), cph = Math.max(cr.h - innerGap, 0);
+          svgRects += `<rect x="${cpx.toFixed(1)}" y="${cpy.toFixed(1)}" width="${cpw.toFixed(1)}" height="${cph.toFixed(1)}" fill="${palette[1 + ci]}" rx="2"/>`;
+          const showL = cpw > 55 && cph > 22;
+          const showV = cpw > 70 && cph > 42;
+          if (showL) {
+            const nameSpan = `<span style="font-size:11px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center">${cr.item.label}</span>`;
+            const valSpan = showV ? `<span style="font-size:10px;color:rgba(255,255,255,0.8);white-space:nowrap">${formatValue(cr.item.value)}</span>` : '';
+            htmlLabels += labelDiv(cpx, cpy, cpw, cph, nameSpan + valSpan);
+          }
+        });
+      }
+
+      // Facility header
+      if (ow > 55) {
+        const showFacVal = ow > 130;
+        const nameSpan = `<span style="font-size:12px;font-weight:700;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center">${item.label}</span>`;
+        const valSpan = showFacVal ? `<span style="font-size:10px;color:rgba(255,255,255,0.75);white-space:nowrap">${formatValue(item.value)}</span>` : '';
+        htmlLabels += labelDiv(ox, oy, ow, headerH, nameSpan + valSpan);
+      }
+    } else {
+      const showL = ow > 50 && oh > 25;
+      const showV = ow > 65 && oh > 45;
+      if (showL) {
+        const nameSpan = `<span style="font-size:12px;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;text-align:center">${item.label}</span>`;
+        const valSpan = showV ? `<span style="font-size:10px;color:rgba(255,255,255,0.82);white-space:nowrap">${formatValue(item.value)}</span>` : '';
+        htmlLabels += labelDiv(ox, oy, ow, oh, nameSpan + valSpan);
+      }
+    }
+  });
+
+  return `<div style="position:relative;border-radius:4px;overflow:hidden;flex:1;min-height:${H}px">
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="position:absolute;inset:0;width:100%;height:100%">${svgRects}</svg>
+    ${htmlLabels}
+  </div>`;
+};
+
 const buildDonutListMarkup = (items = [], header = null) => {
   if (!items.length && !header) return "";
   const renderTrend = (trend) => {
@@ -1586,7 +1691,7 @@ const buildLineFooterContent = (card) => {
 
 const buildCard = (card) => {
   const el = document.createElement("div");
-  el.className = `card${card.wide ? " wide" : ""}`;
+  el.className = `card${card.wide ? " wide" : ""}${card.fullwidth ? " fullwidth" : ""}`;
   const chevron = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`;
   const headerRight = card.meta ? `<button class="meta-btn">${card.meta}${chevron}</button>` : "";
   const legend = card.legend && card.legend.length > 1
@@ -1607,6 +1712,8 @@ const buildCard = (card) => {
     body = buildTable(card.columns, card.rows);
   } else if (card.type === "list") {
     body = buildList(card.items || []);
+  } else if (card.type === "treemap") {
+    body = buildTreemap(card.tiles || [], card.options || {});
   }
 
   let footerData = card.footer || null;
@@ -1847,6 +1954,22 @@ const buildRevenueConfig = (data) => {
         options: { lineColor: "#2563eb", fillColor: "#2563eb" }
       },
       {
+        type: "treemap",
+        title: "Revenue by Facility & Payer",
+        meta: "Current period",
+        tiles: facilities
+          .filter(f => f.netRevenueMillion)
+          .map(f => ({
+            label: f.name,
+            value: f.netRevenueMillion,
+            children: (f.payerMix || payerMix).map(p => ({
+              label: p.payer,
+              value: parseFloat((f.netRevenueMillion * p.share / 100).toFixed(2))
+            }))
+          })),
+        options: { formatValue: (v) => `$${parseFloat(v).toFixed(1)}M` }
+      },
+      {
         type: "bar",
         title: "Revenue Cycle KPIs",
         meta: "Monthly",
@@ -2010,7 +2133,7 @@ const buildQualityConfig = (data) => {
   const trends = data.trends || {};
   const months = trends.months || [];
   const readm = trends.readmissionRate || [];
-  const quality = data.qualityMetrics || [];
+  const quality = data.quality || [];
   const facilities = data.facilities || [];
   const careGaps = data.careGaps || [];
 
