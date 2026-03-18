@@ -86,10 +86,7 @@
     { "metric": "Discharge Planning Compliance", "value": 92, "target": 95 },
     { "metric": "Falls per 1,000 Patient Days", "value": 3.1, "target": 2.8 },
     { "metric": "CLABSI Rate", "value": 0.8, "target": 0.6 },
-    { "metric": "Hand Hygiene Compliance", "value": 94, "target": 95 },
-    { "metric": "Patient Satisfaction (HCAHPS)", "value": 87, "target": 90 },
-    { "metric": "Door-to-Balloon Time < 90m", "value": 82, "target": 85 },
-    { "metric": "Pressure Injury Rate", "value": 1.2, "target": 1.0 }
+    { "metric": "Hand Hygiene Compliance", "value": 94, "target": 95 }
   ],
   "operations": {
     "edWaitTimeMinutes": 38,
