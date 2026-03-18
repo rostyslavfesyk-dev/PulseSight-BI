@@ -1621,6 +1621,67 @@ const buildScatterPlot = (points, opts = {}) => {
   </div>`;
 };
 
+const buildSankey = (sources, targets) => {
+  if (!sources.length || !targets.length) return '';
+
+  const W = 520, H = 220, nodeW = 8, gap = 5;
+  const srcX = 65, tgtX = W - 90;
+  const srcColors = ['#2563eb', '#7c3aed', '#059669', '#d97706'];
+
+  const srcTotal = sources.reduce((a, s) => a + s.value, 0);
+  const tgtTotal = targets.reduce((a, t) => a + t.value, 0);
+  const srcAvail = H - (sources.length - 1) * gap;
+  const tgtAvail = H - (targets.length - 1) * gap;
+
+  let y = 0;
+  const srcNodes = sources.map((s, i) => {
+    const h = Math.max((s.value / srcTotal) * srcAvail, 4);
+    const n = { label: s.label, value: s.value, x: srcX, y, h, color: srcColors[i % srcColors.length] };
+    y += h + gap;
+    return n;
+  });
+
+  y = 0;
+  const tgtNodes = targets.map((t) => {
+    const h = Math.max((t.value / tgtTotal) * tgtAvail, 4);
+    const n = { label: t.label, value: t.value, x: tgtX, y, h, color: '#475569' };
+    y += h + gap;
+    return n;
+  });
+
+  const srcOffsets = srcNodes.map(() => 0);
+  const tgtOffsets = tgtNodes.map(() => 0);
+  const paths = [];
+
+  srcNodes.forEach((src, si) => {
+    tgtNodes.forEach((tgt, ti) => {
+      const hSrc = (tgt.value / tgtTotal) * src.h;
+      const hTgt = (src.value / srcTotal) * tgt.h;
+      const x0 = src.x + nodeW, y0 = src.y + srcOffsets[si];
+      const x1 = tgt.x, y1 = tgt.y + tgtOffsets[ti];
+      const cpx = (x0 + x1) / 2;
+      paths.push(`<path d="M${x0},${y0} C${cpx},${y0} ${cpx},${y1} ${x1},${y1} L${x1},${y1+hTgt} C${cpx},${y1+hTgt} ${cpx},${y0+hSrc} ${x0},${y0+hSrc} Z" fill="${src.color}" opacity="0.38"/>`);
+      srcOffsets[si] += hSrc;
+      tgtOffsets[ti] += hTgt;
+    });
+  });
+
+  const nodesSvg = [
+    ...srcNodes.map(n => `<rect x="${n.x}" y="${n.y}" width="${nodeW}" height="${n.h}" fill="${n.color}" rx="1.5"/>`),
+    ...tgtNodes.map(n => `<rect x="${n.x}" y="${n.y}" width="${nodeW}" height="${n.h}" fill="${n.color}" rx="1.5"/>`)
+  ].join('');
+
+  const fmtSrc = (v) => `${v}%`;
+  const fmtTgt = (v) => v >= 1000 ? `${(v / 1000).toFixed(1)}k` : String(v);
+
+  const labelsSvg = [
+    ...srcNodes.map(n => `<text x="${n.x - 5}" y="${n.y + n.h / 2 - 1}" text-anchor="end" font-family="inherit"><tspan fill="var(--text-secondary)" font-size="8">${n.label}</tspan><tspan x="${n.x - 5}" dy="9" fill="var(--muted)" font-size="7">${fmtSrc(n.value)}</tspan></text>`),
+    ...tgtNodes.map(n => `<text x="${n.x + nodeW + 5}" y="${n.y + n.h / 2 - 1}" font-family="inherit"><tspan fill="var(--text-secondary)" font-size="8">${n.label}</tspan><tspan x="${n.x + nodeW + 5}" dy="9" fill="var(--muted)" font-size="7">${fmtTgt(n.value)}</tspan></text>`)
+  ].join('');
+
+  return `<div class="sankey-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:100%">${paths.join('')}${nodesSvg}${labelsSvg}</svg></div>`;
+};
+
 const buildDonutListMarkup = (items = [], header = null) => {
   if (!items.length && !header) return "";
   const renderTrend = (trend) => {
@@ -1796,6 +1857,8 @@ const buildCard = (card) => {
     body = buildTreemap(card.tiles || [], card.options || {});
   } else if (card.type === "scatter") {
     body = buildScatterPlot(card.points || [], card.options || {});
+  } else if (card.type === "sankey") {
+    body = buildSankey(card.sources || [], card.targets || []);
   }
 
   let footerData = card.footer || null;
@@ -1843,6 +1906,7 @@ const buildExecutiveConfig = (data) => {
   const serviceLines = data.serviceLines || [];
   const revenueCycle = data.revenueCycle || {};
   const facilities = data.facilities || [];
+  const payerMix = data.payerMix || [];
   const netRevenueDeltaValue = computeDelta(netRevenue).delta * 1_000_000;
   const operatingMargin = kpis.operatingMargin ?? 0;
   const operatingMarginDelta = operatingMargin - 4.5;
@@ -1888,11 +1952,6 @@ const buildExecutiveConfig = (data) => {
   }));
   const other = 100 - topSegments.reduce((sum, seg) => sum + seg.value, 0);
   const segments = [...topSegments, { label: "Other", value: Math.max(other, 0) }];
-  const readmissionSegments = buildPercentSegments(
-    facilities.map((f) => f.name),
-    facilities.map((f) => f.readmissionRate ?? 0)
-  );
-
   return {
     kpis: kpiItems,
     cards: [
@@ -1958,13 +2017,16 @@ const buildExecutiveConfig = (data) => {
         ])
       },
       {
-        type: "donut",
-        title: "Readmission Mix",
-        meta: "Facility share",
-        segments: readmissionSegments,
-        totalLabel: `${getLatest(readm).toFixed(1)}%`,
-        centerLabel: "readmit rate",
-        list: buildDonutList(readmissionSegments)
+        type: "sankey",
+        title: "Patient Flow",
+        wide: true,
+        meta: "Payer → Service Line",
+        sources: payerMix.map((p) => ({ label: p.payer, value: p.share })),
+        targets: serviceLines
+          .slice()
+          .sort((a, b) => b.discharges - a.discharges)
+          .slice(0, 5)
+          .map((s) => ({ label: s.service, value: s.discharges }))
       },
       {
         type: "line",

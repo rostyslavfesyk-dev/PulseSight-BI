@@ -3000,6 +3000,12 @@ h3,
   color: var(--muted);
 }
 
+/* ── Sankey flow chart ─────────────────────────── */
+.sankey-wrap {
+  width: 100%;
+  aspect-ratio: 520 / 220;
+}
+
 .chart-x-labels {
   position: relative;
   height: 22px;
