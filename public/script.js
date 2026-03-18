@@ -1867,7 +1867,7 @@ const buildCard = (card) => {
     if (generated) footerData = { ...footerData, title: generated.title, body: generated.body };
   }
   const footer = footerData
-    ? `<div class="chart-footer"><div><h4>${footerData.title}</h4><p>${footerData.body}</p></div><button class="ghost">${footerData.cta}</button></div>`
+    ? `<div class="chart-footer"><div><span class="chart-footer-badge">Insight</span><h4>${footerData.title}</h4><p>${footerData.body}</p></div><button class="ghost">Read insight</button></div>`
     : "";
   const aiSummary = buildDashboardAiSummary(card);
   const subtitle = aiSummary ? `<p class="card-subtitle">${aiSummary}</p>` : "";
@@ -2034,7 +2034,8 @@ const buildExecutiveConfig = (data) => {
         meta: "Monthly",
         labels: months,
         series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
+        footer: {}
       }
     ]
   };
@@ -2321,7 +2322,8 @@ const buildQualityConfig = (data) => {
         wide: true,
         labels: months,
         series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
+        footer: {}
       },
       {
         type: "table",
@@ -2453,7 +2455,8 @@ const buildPopulationConfig = (data) => {
         meta: "Monthly",
         labels: months,
         series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
+        footer: {}
       }
     ]
   };
