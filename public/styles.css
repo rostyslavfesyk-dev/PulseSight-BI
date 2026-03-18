@@ -2858,6 +2858,148 @@ h3,
   transform: translate(-50%, -50%);
 }
 
+/* ── Scatter plot ─────────────────────────────── */
+.scatter-wrap {
+  position: relative;
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  grid-template-rows: 1fr 28px 14px;
+  grid-template-areas:
+    "yaxis area"
+    ".     xaxis"
+    ".     xtitle";
+  flex: 1;
+  min-height: 200px;
+  gap: 0;
+}
+
+.scatter-y-axis {
+  grid-area: yaxis;
+  position: relative;
+}
+
+.scatter-y-label {
+  position: absolute;
+  right: 4px;
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  white-space: nowrap;
+  line-height: 1;
+  transform: translateY(50%);
+}
+
+.scatter-area {
+  grid-area: area;
+  position: relative;
+  overflow: visible;
+}
+
+.scatter-grid {
+  pointer-events: none;
+}
+
+.scatter-x-axis {
+  position: absolute;
+  bottom: -24px;
+  left: 0;
+  right: 0;
+  height: 20px;
+}
+
+.scatter-x-label {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  white-space: nowrap;
+  top: 4px;
+}
+
+.scatter-x-title {
+  grid-area: xtitle;
+  text-align: center;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  padding-top: 2px;
+  margin-top: 4px;
+}
+
+.scatter-y-title {
+  grid-area: yaxis;
+  position: absolute;
+  top: 50%;
+  left: -28px;
+  transform: rotate(-90deg) translateX(-50%);
+  transform-origin: center center;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.scatter-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+  z-index: 2;
+}
+
+.scatter-dot--pos {
+  background: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.18);
+}
+
+.scatter-dot--neg {
+  background: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.18);
+}
+
+.scatter-dot:hover {
+  transform: translate(-50%, -50%) scale(1.6);
+  z-index: 10;
+}
+
+.scatter-dot:hover .scatter-tip {
+  display: flex;
+}
+
+.scatter-tip {
+  display: none;
+  flex-direction: column;
+  gap: 3px;
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 20;
+  min-width: 120px;
+}
+
+.scatter-tip strong {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+  display: block;
+  margin-bottom: 2px;
+}
+
+.scatter-tip span {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
 .chart-x-labels {
   position: relative;
   height: 22px;

@@ -32,7 +32,24 @@
     { "service": "Orthopedics", "discharges": 1975, "margin": 5.4 },
     { "service": "Oncology", "discharges": 1715, "margin": 4.7 },
     { "service": "General Surgery", "discharges": 1380, "margin": 3.1 },
-    { "service": "Behavioral Health", "discharges": 540, "margin": 2.6 }
+    { "service": "Behavioral Health", "discharges": 540, "margin": 2.6 },
+    { "service": "Neurology", "discharges": 890, "margin": 1.8 },
+    { "service": "Pediatrics", "discharges": 1220, "margin": 3.9 },
+    { "service": "Radiology", "discharges": 3100, "margin": 7.1 },
+    { "service": "Emergency", "discharges": 4850, "margin": -2.3 },
+    { "service": "Psychiatry", "discharges": 410, "margin": -0.8 },
+    { "service": "Vascular Surgery", "discharges": 760, "margin": 4.1 },
+    { "service": "Gastroenterology", "discharges": 2210, "margin": 5.9 },
+    { "service": "Urology", "discharges": 1540, "margin": 6.8 },
+    { "service": "Pulmonology", "discharges": 1860, "margin": 2.2 },
+    { "service": "Dermatology", "discharges": 320, "margin": 8.4 },
+    { "service": "Nephrology", "discharges": 670, "margin": -1.4 },
+    { "service": "Endocrinology", "discharges": 490, "margin": 1.1 },
+    { "service": "Rheumatology", "discharges": 280, "margin": 3.6 },
+    { "service": "Hematology", "discharges": 930, "margin": -0.4 },
+    { "service": "Trauma", "discharges": 3740, "margin": -3.1 },
+    { "service": "Neonatology", "discharges": 1100, "margin": 0.9 },
+    { "service": "Ophthalmology", "discharges": 580, "margin": 7.8 }
   ],
   "facilities": [
     {

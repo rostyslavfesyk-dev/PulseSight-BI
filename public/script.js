@@ -1541,6 +1541,86 @@ const buildTreemap = (tiles, opts = {}) => {
   </div>`;
 };
 
+const buildScatterPlot = (points, opts = {}) => {
+  if (!points.length) return '';
+  const xLabel = opts.xLabel || 'X';
+  const yLabel = opts.yLabel || 'Y';
+
+  const xs = points.map(p => p.x);
+  const ys = points.map(p => p.y);
+  const xMin = Math.min(...xs);
+  const xMax = Math.max(...xs);
+  const yRaw = { min: Math.min(...ys), max: Math.max(...ys) };
+  // Extend y range to include 0 and add padding
+  const yMin = Math.min(yRaw.min, 0) - 1;
+  const yMax = yRaw.max + 1;
+  const xRange = xMax - xMin || 1;
+  const yRange = yMax - yMin || 1;
+
+  // Map data → percentage within plot area
+  const toXPct = (v) => ((v - xMin) / xRange * 100).toFixed(2);
+  const toYPct = (v) => (100 - (v - yMin) / yRange * 100).toFixed(2);
+
+  // Grid lines for y axis (nice values)
+  const yTickCount = 5;
+  const yStep = yRange / yTickCount;
+  const yTicks = [];
+  for (let i = 0; i <= yTickCount; i++) {
+    const val = yMin + i * yStep;
+    yTicks.push(val);
+  }
+
+  // X axis ticks (3-4 labels)
+  const xTickCount = 4;
+  const xStep = xRange / xTickCount;
+  const xTicks = [];
+  for (let i = 0; i <= xTickCount; i++) {
+    xTicks.push(xMin + i * xStep);
+  }
+
+  // Build SVG grid + axes
+  const gridLines = yTicks.map(v => {
+    const yp = toYPct(v);
+    const isZero = Math.abs(v) < yStep * 0.1;
+    return `<line x1="0" y1="${yp}%" x2="100%" y2="${yp}%" stroke="${isZero ? 'var(--text-muted)' : 'var(--border)'}" stroke-width="${isZero ? 1.5 : 0.8}" stroke-dasharray="${isZero ? 'none' : '4,4'}"/>`;
+  }).join('');
+
+  const yAxisLabels = yTicks.map(v => {
+    const yp = parseFloat(toYPct(v));
+    const label = v >= 0 ? `+${v.toFixed(1)}%` : `${v.toFixed(1)}%`;
+    return `<div class="scatter-y-label" style="bottom:calc(${100 - yp}% - 8px)">${label}</div>`;
+  }).join('');
+
+  const xAxisLabels = xTicks.map(v => {
+    const xp = parseFloat(toXPct(v));
+    const label = v >= 1000 ? `${(v / 1000).toFixed(1)}k` : Math.round(v).toString();
+    return `<div class="scatter-x-label" style="left:${xp}%">${label}</div>`;
+  }).join('');
+
+  // Dots
+  const dots = points.map(p => {
+    const xp = toXPct(p.x);
+    const yp = toYPct(p.y);
+    const positive = p.y >= 0;
+    const colorClass = positive ? 'scatter-dot--pos' : 'scatter-dot--neg';
+    const xVal = p.x >= 1000 ? `${(p.x / 1000).toFixed(1)}k` : p.x;
+    const tipHtml = `<div class="scatter-tip"><strong>${p.label}</strong><span>${yLabel}: ${p.y >= 0 ? '+' : ''}${p.y}%</span><span>${xLabel}: ${xVal}</span></div>`;
+    return `<div class="scatter-dot ${colorClass}" style="left:${xp}%;top:${yp}%">${tipHtml}</div>`;
+  }).join('');
+
+  return `
+  <div class="scatter-wrap">
+    <div class="scatter-y-axis">${yAxisLabels}</div>
+    <div class="scatter-area">
+      <svg class="scatter-grid" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible">${gridLines}</svg>
+      ${dots}
+      <div class="scatter-x-axis">${xAxisLabels}</div>
+    </div>
+    <div class="scatter-x-title">${xLabel}</div>
+    <div class="scatter-y-title">${yLabel}</div>
+  </div>`;
+};
+
 const buildDonutListMarkup = (items = [], header = null) => {
   if (!items.length && !header) return "";
   const renderTrend = (trend) => {
@@ -1714,6 +1794,8 @@ const buildCard = (card) => {
     body = buildList(card.items || []);
   } else if (card.type === "treemap") {
     body = buildTreemap(card.tiles || [], card.options || {});
+  } else if (card.type === "scatter") {
+    body = buildScatterPlot(card.points || [], card.options || {});
   }
 
   let footerData = card.footer || null;
@@ -2033,6 +2115,7 @@ const buildOperationsConfig = (data) => {
   const operations = data.operations || {};
   const facilities = data.facilities || [];
   const careGaps = data.careGaps || [];
+  const serviceLines = data.serviceLines || [];
   const opsPrev = operations.previous || {};
 
   const edWaitDelta = (operations.edWaitTimeMinutes ?? 0) - (opsPrev.edWaitTimeMinutes ?? 0);
@@ -2080,19 +2163,11 @@ const buildOperationsConfig = (data) => {
         options: { lineColor: "#2563eb", fillColor: "#2563eb" }
       },
       {
-        type: "bar",
-        title: "Operations Snapshot",
-        meta: "Weekly",
-        labels: ["ED Wait", "Bed Turnover", "Staffing Var", "Overtime"],
-        series: [
-          operations.edWaitTimeMinutes ?? 0,
-          operations.bedTurnoverHours ?? 0,
-          Math.abs(operations.staffingVariancePct ?? 0),
-          operations.overtimeHours ?? 0
-        ],
-        options: {
-          valueFormatter: (value, idx) => (idx === 2 ? `${value}%` : `${value}`)
-        }
+        type: "scatter",
+        title: "Service Line Performance",
+        meta: "Discharges vs Margin",
+        points: serviceLines.map(s => ({ label: s.service, x: s.discharges, y: s.margin })),
+        options: { xLabel: "Discharges", yLabel: "Margin %" }
       },
       {
         type: "list",
