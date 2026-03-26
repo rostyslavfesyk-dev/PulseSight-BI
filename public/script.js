@@ -1408,13 +1408,16 @@ const buildDonut = (segments = [], totalLabel = "", centerLabel = "discharges") 
   `;
 };
 
+const MAX_VISIBLE_TABLE_ROWS = 6;
+
 const buildTable = (columns = [], rows = []) => {
+  const visibleRows = rows.slice(0, MAX_VISIBLE_TABLE_ROWS);
   return `
     <div class="table">
       <div class="table-row header">
         ${columns.map((col) => `<span>${col}</span>`).join("")}
       </div>
-      ${rows
+      ${visibleRows
         .map(
           (row) =>
             `<div class="table-row">${row

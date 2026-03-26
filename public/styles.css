@@ -3023,50 +3023,72 @@ h3,
 .chart-footer {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
+  gap: 18px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 14px 16px;
   border-radius: var(--radius-sm);
   background: rgba(59, 130, 246, 0.03);
   border: 1px solid rgba(59, 130, 246, 0.09);
-  border-left: 2px solid rgba(59, 130, 246, 0.45);
-  margin-top: 8px;
+  border-left: 3px solid rgba(59, 130, 246, 0.45);
+  margin-top: 10px;
+}
+
+.chart-footer > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
 }
 
 .chart-footer-badge {
   display: flex;
-  align-items: center;
-  gap: 3px;
+  align-items: flex-end;
+  gap: 8px;
   font-size: var(--text-xs);
   font-weight: var(--fw-semibold);
   color: var(--accent);
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  margin-bottom: 3px;
+  line-height: 1;
+  margin: 0;
+}
+
+.chart-footer-badge::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  display: inline-block;
+  background-color: var(--accent);
+  -webkit-mask: url("/icons/stars.svg") no-repeat center / contain;
+  mask: url("/icons/stars.svg") no-repeat center / contain;
+  transform: translateY(-0.5px);
 }
 
 .chart-footer h4 {
   font-size: var(--text-md);
   font-weight: var(--fw-semibold);
   color: var(--ink);
-  margin: 0 0 2px;
+  margin: 0;
+  line-height: 1.2;
   font-family: inherit;
 }
 
 .chart-footer p {
   font-size: var(--text-base);
   color: var(--muted);
-  line-height: var(--lh-normal);
+  line-height: 1.35;
+  margin: 0;
 }
 
 .chart-footer .ghost {
-  padding: 5px 11px;
+  padding: 7px 12px;
   font-size: var(--text-sm);
   font-weight: var(--fw-medium);
   color: var(--muted);
   border-color: var(--border);
   white-space: nowrap;
   flex-shrink: 0;
+  align-self: center;
 }
 
 .donut {
