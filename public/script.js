@@ -1118,6 +1118,29 @@ const makeKpi = (label, value, trendText, direction = "up", spark = [], pct = ""
   pct
 });
 
+const kpiStatus = (value, target, lowerIsBetter = false) => {
+  if (lowerIsBetter) {
+    if (value <= target) return "green";
+    if (value <= target * 1.15) return "yellow";
+    return "red";
+  }
+  if (value >= target) return "green";
+  if (value >= target * 0.85) return "yellow";
+  return "red";
+};
+
+const barScale = (value, target) => {
+  const max = Math.max(value, target) * 1.25 || 1;
+  return {
+    barPct: Math.round(Math.min((value / max) * 100, 100)),
+    targetPct: Math.round(Math.min((target / max) * 100, 100))
+  };
+};
+
+const makeExecKpi = (label, value, subtitle, changeText, target, status, bar, lowerIsBetter = false) => ({
+  label, value, subtitle, changeText, target, status, ...bar, lowerIsBetter
+});
+
 const buildSparkSvg = (data, direction, uid) => {
   const nums = (data || []).map(Number).filter(v => !isNaN(v));
   if (nums.length < 2) return "";
@@ -1143,14 +1166,39 @@ const renderKpis = (kpis = []) => {
   kpis.forEach((kpi, i) => {
     const el = document.createElement("article");
     el.className = "kpi";
-    const [delta = "", vsPart = ""] = (kpi.trendText || "").split(" vs ");
-    const arrow = kpi.direction === "up" ? "↑" : "↓";
-    const sparkHtml = buildSparkSvg(kpi.spark, kpi.direction, i);
-    el.innerHTML = `
-      <span class="kpi-label">${kpi.label}</span>
-      <strong>${kpi.value}</strong>
-      <span class="kpi-trend ${kpi.direction}">${arrow} ${delta}${vsPart ? ` <span class="kpi-vs-inline">vs ${vsPart}</span>` : ""}</span>
-    `;
+
+    if (kpi.status) {
+      const num = parseFloat(kpi.changeText);
+      const arrow = num > 0 ? "↑" : num < 0 ? "↓" : "→";
+      const isImproving = kpi.lowerIsBetter ? num <= 0 : num >= 0;
+      const trendClass = num === 0 ? "neutral" : isImproving ? "up" : "down";
+      el.innerHTML = `
+        <div class="kpi-top">
+          <span class="kpi-label">${kpi.label}</span>
+          <strong>${kpi.value}</strong>
+          ${kpi.subtitle ? `<span class="kpi-subtitle">${kpi.subtitle}</span>` : ""}
+        </div>
+        <div class="kpi-bottom">
+          <div class="kpi-meta">
+            <span class="kpi-trend ${trendClass}">${arrow} ${kpi.changeText}</span>
+            <span class="kpi-target">Target: ${kpi.target}</span>
+          </div>
+          <div class="kpi-bar">
+            <div class="kpi-bar-fill" style="width: ${kpi.barPct ?? 0}%"></div>
+            <div class="kpi-bar-target" style="left: ${kpi.targetPct ?? 0}%"></div>
+          </div>
+        </div>
+      `;
+    } else {
+      const [delta = "", vsPart = ""] = (kpi.trendText || "").split(" vs ");
+      const arrow = kpi.direction === "up" ? "↑" : "↓";
+      el.innerHTML = `
+        <span class="kpi-label">${kpi.label}</span>
+        <strong>${kpi.value}</strong>
+        <span class="kpi-trend ${kpi.direction}">${arrow} ${delta}${vsPart ? ` <span class="kpi-vs-inline">vs ${vsPart}</span>` : ""}</span>
+      `;
+    }
+
     dashboardKpis.appendChild(el);
   });
 };
@@ -1905,47 +1953,69 @@ const buildExecutiveConfig = (data) => {
   const netRevenue = trends.netRevenue || [];
   const readm = trends.readmissionRate || [];
   const los = trends.averageLosDays || [];
-  const kpis = data.kpis || {};
   const serviceLines = data.serviceLines || [];
   const revenueCycle = data.revenueCycle || {};
   const facilities = data.facilities || [];
   const payerMix = data.payerMix || [];
-  const netRevenueDeltaValue = computeDelta(netRevenue).delta * 1_000_000;
-  const operatingMargin = kpis.operatingMargin ?? 0;
-  const operatingMarginDelta = operatingMargin - 4.5;
-  const omTrend = months.map((_, idx) => parseFloat((operatingMargin - 0.6 + idx * 0.12).toFixed(2)));
-  const losDeltaValue = computeDelta(los).delta;
-  const readmDeltaValue = computeDelta(readm).delta;
+  const ek = data.executiveKpis || {};
+
+  const pt = ek.patientsTreated || {};
+  const tc = ek.treatmentsCompleted || {};
+  const cna = ek.clinicsNeedingAttention || {};
+  const hr = ek.hospitalizationRate || {};
+  const bsi = ek.bloodstreamInfectionRate || {};
+  const qip = ek.qipRiskIndex || {};
+  const hda = ek.homeDialysisAdoption || {};
+  const bdr = ek.badDebtRate || {};
+
+  const fmtDelta = (cur, prev, suffix = "", useLocale = false) => {
+    const d = cur - prev;
+    const sign = d > 0 ? "+" : "";
+    const val = useLocale
+      ? Math.abs(d).toLocaleString()
+      : formatNumber(Math.abs(d), d % 1 === 0 ? 0 : 1);
+    return `${sign}${d < 0 ? "-" : ""}${val}${suffix} vs last quarter`;
+  };
 
   const kpiItems = [
-    makeKpi(
-      "Net Patient Revenue",
-      formatCurrency(getLatest(netRevenue) * 1_000_000),
-      `${formatSigned(netRevenueDeltaValue, formatCurrency(Math.abs(netRevenueDeltaValue), true))} vs last month`,
-      trendDirection(netRevenueDeltaValue),
-      netRevenue
+    makeExecKpi(
+      "Patients Treated",
+      (pt.value ?? 0).toLocaleString(),
+      null,
+      fmtDelta(pt.value ?? 0, pt.previous ?? 0, "", true),
+      (pt.target ?? 0).toLocaleString(),
+      kpiStatus(pt.value ?? 0, pt.target ?? 1),
+      barScale(pt.value ?? 0, pt.target ?? 0)
     ),
-    makeKpi(
-      "Operating Margin",
-      `${formatNumber(operatingMargin, 1)}%`,
-      `${formatSigned(operatingMarginDelta, formatNumber(Math.abs(operatingMarginDelta), 3))}% vs target`,
-      trendDirection(operatingMarginDelta),
-      omTrend
+    makeExecKpi(
+      "Hospitalization Rate",
+      `${hr.value ?? 0}%`,
+      null,
+      fmtDelta(hr.value ?? 0, hr.previous ?? 0, "%"),
+      `< ${hr.target ?? 0}%`,
+      kpiStatus(hr.value ?? 0, hr.target ?? 1, true),
+      barScale(hr.value ?? 0, hr.target ?? 0),
+      true
     ),
-    makeKpi(
-      "Average LOS",
-      `${getLatest(los).toFixed(1)} days`,
-      `${formatSigned(losDeltaValue, formatNumber(Math.abs(losDeltaValue), 1))} days vs last month`,
-      "down",
-      los
+    makeExecKpi(
+      "Bloodstream Infection Rate",
+      `${bsi.value ?? 0}`,
+      "per 100 patient-months",
+      fmtDelta(bsi.value ?? 0, bsi.previous ?? 0),
+      `< ${bsi.target ?? 0}`,
+      kpiStatus(bsi.value ?? 0, bsi.target ?? 1, true),
+      barScale(bsi.value ?? 0, bsi.target ?? 0),
+      true
     ),
-    makeKpi(
-      "Readmission Rate",
-      `${getLatest(readm).toFixed(1)}%`,
-      `${formatSigned(readmDeltaValue, formatNumber(Math.abs(readmDeltaValue), 1))}% vs last month`,
-      trendDirection(readmDeltaValue, true),
-      readm
-    )
+    makeExecKpi(
+      "Home Dialysis Adoption",
+      `${hda.value ?? 0}%`,
+      null,
+      fmtDelta(hda.value ?? 0, hda.previous ?? 0, "%"),
+      `${hda.target ?? 0}%`,
+      kpiStatus(hda.value ?? 0, hda.target ?? 1),
+      barScale(hda.value ?? 0, hda.target ?? 0)
+    ),
   ];
 
   const serviceTotal = serviceLines.reduce((sum, s) => sum + (s.discharges || 0), 0);

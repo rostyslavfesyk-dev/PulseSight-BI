@@ -104,6 +104,16 @@
     "targets": { "daysInAr": 40 },
     "previous": { "claimsCleanRate": 39, "firstPassYield": 68, "denialRate": 6.8 }
   },
+  "executiveKpis": {
+    "patientsTreated": { "value": 7120, "previous": 6788, "target": 7000 },
+    "treatmentsCompleted": { "value": 48190, "previous": 46840, "target": 50000 },
+    "clinicsNeedingAttention": { "value": 24, "total": 420, "previous": 18, "target": 15 },
+    "hospitalizationRate": { "value": 12.8, "previous": 12.4, "target": 12 },
+    "bloodstreamInfectionRate": { "value": 1.3, "previous": 1.5, "target": 1.5 },
+    "qipRiskIndex": { "value": 62, "previous": 58, "target": 50 },
+    "homeDialysisAdoption": { "value": 22.1, "previous": 20.6, "target": 25 },
+    "badDebtRate": { "value": 4.1, "previous": 3.8, "target": 3 }
+  },
   "careGaps": [
     { "gap": "Diabetes A1C > 9%", "members": 164, "previousMembers": 192, "trend": "down" },
     { "gap": "Hypertension control", "members": 238, "previousMembers": 241, "trend": "flat" },
