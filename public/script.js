@@ -3354,9 +3354,6 @@ const setMode = (mode) => {
 
 const togglePanel = (open) => {
   aiPanel.classList.toggle("open", open);
-  aiPanel.setAttribute("aria-hidden", String(!open));
-  document.body.classList.toggle("ai-open", open);
-  if (actionDock) actionDock.style.display = open ? "none" : "inline-flex";
   if (open) {
     const hasHistory = aiBody.children.length > 0;
     setMode(hasHistory ? "chat" : "home");
@@ -3364,8 +3361,8 @@ const togglePanel = (open) => {
   }
 };
 
-aiFab.addEventListener("click", () => togglePanel(true));
-aiClose.addEventListener("click", () => togglePanel(false));
+aiFab?.addEventListener("click", () => togglePanel(true));
+aiClose?.addEventListener("click", () => togglePanel(false));
 
 /* ─── Voice input (Web Speech API) ──────────────────────────────────────── */
 (function initVoiceInput() {

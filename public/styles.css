@@ -521,7 +521,7 @@ body {
 
 .page {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: 1fr 420px;
   min-height: 100vh;
   background: var(--bg);
 }
@@ -777,10 +777,11 @@ body {
 }
 
 .content {
-  padding: 0 28px 100px;
+  padding: 0 28px 28px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+  min-width: 0;
 }
 
 
@@ -3413,60 +3414,26 @@ h3,
 }
 
 .ai-panel {
-  position: fixed;
-  inset: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
   background: #f5f7fb;
-  backdrop-filter: none;
-  display: block;
+  display: flex;
+  flex-direction: column;
   padding: 0;
-  opacity: 0;
-  pointer-events: none;
-  transform: translateY(8px);
-  transition: 0.2s ease;
-  z-index: 9999;
+  opacity: 1;
+  pointer-events: auto;
+  border-left: 1px solid var(--border);
   overflow: hidden;
 }
 
-/* Screen-corner close button */
+/* Close button hidden — sidebar always visible */
 .ai-panel-close {
-  position: absolute;
-  top: 20px;
-  right: 24px;
-  z-index: 10;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1px solid rgba(16, 24, 40, 0.10);
-  background: rgba(16, 24, 40, 0.07);
-  color: var(--ink);
-  cursor: pointer;
-  transition: var(--transition-fast);
-  box-shadow: none;
-}
-
-.ai-panel-close:hover {
-  background: rgba(16, 24, 40, 0.13);
-  box-shadow: none;
-}
-
-.ai-panel-close:active {
-  transform: scale(0.92);
-}
-
-.ai-panel-close svg {
-  pointer-events: none;
-  display: block;
-  stroke-width: 2.25;
+  display: none;
 }
 
 .ai-panel.open {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translateY(0);
+  /* sidebar always visible — no toggle needed */
 }
 
 .ai-panel[data-mode="chat"] .ai-home {
@@ -3489,9 +3456,9 @@ h3,
 
 .ai-panel-inner {
   width: 100%;
-  height: 100vh;
+  height: 100%;
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   overflow: hidden;
 }
 
@@ -3688,13 +3655,15 @@ h3,
 
 /* ─── Panel Content (right of sidebar) ──────────────────────────────────── */
 .ai-panel-content {
-  width: min(900px, 100%);
-  margin: 0 auto;
+  width: 100%;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  padding: 60px 28px 28px;
+  flex: 1;
+  padding: 24px 20px 20px;
   min-width: 0;
   min-height: 0;
+  overflow-y: auto;
 }
 
 .ai-panel h3 {
@@ -4607,13 +4576,6 @@ h3,
   }
 }
 
-body.ai-open {
-  overflow: hidden;
-}
-
-body.ai-open .page {
-  visibility: hidden;
-}
 .action-dock {
   position: fixed;
   left: 50%;
