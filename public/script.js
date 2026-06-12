@@ -3543,7 +3543,45 @@ reportGeneratorSubmit?.addEventListener("click", () => {
 setupSuggestions(aiMessage, aiSuggestHome);
 setupSuggestions(aiChatMessage, aiSuggestChat);
 
+/* ─── AI Mode Pill Dropdown (Ask / Agent) ──────────────────────────────── */
+let aiRequestMode = "agent"; // "ask" or "agent"
+
+const syncModePills = () => {
+  document.querySelectorAll(".ai-mode-pill-label").forEach((el) => {
+    el.textContent = aiRequestMode === "agent" ? "Agent" : "Ask";
+  });
+  document.querySelectorAll(".ai-mode-option").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.aiMode === aiRequestMode);
+  });
+};
+
+document.querySelectorAll(".ai-mode-pill").forEach((pill) => {
+  const trigger = pill.querySelector(".ai-mode-pill-btn");
+  const dropdown = pill.querySelector(".ai-mode-dropdown");
+  if (!trigger || !dropdown) return;
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isOpen = !dropdown.hidden;
+    document.querySelectorAll(".ai-mode-dropdown").forEach((d) => d.hidden = true);
+    dropdown.hidden = isOpen;
+  });
+
+  dropdown.addEventListener("click", (e) => {
+    const opt = e.target.closest(".ai-mode-option");
+    if (!opt) return;
+    aiRequestMode = opt.dataset.aiMode;
+    syncModePills();
+    dropdown.hidden = true;
+  });
+});
+
+document.addEventListener("click", () => {
+  document.querySelectorAll(".ai-mode-dropdown").forEach((d) => d.hidden = true);
+});
+
 // Ensure a predictable initial state.
+syncModePills();
 setMode("home");
 loadData().then(() => {
   updateNotifyPanel();

@@ -81,21 +81,22 @@
               <div class="ai-suggest" id="ai-suggest-home" hidden></div>
               <div class="ai-composer-bar">
                 <div class="ai-composer-left">
-                  <button class="ai-icon" type="button" aria-label="Attach file">
-                    <svg data-lucide="paperclip" width="16" height="16"></svg>
-                  </button>
+                  <div class="ai-mode-pill" id="ai-mode-pill">
+                    <button class="ai-mode-pill-btn" type="button">
+                      <span class="ai-mode-pill-label">Ask</span>
+                      <svg data-lucide="chevron-down" width="14" height="14"></svg>
+                    </button>
+                    <div class="ai-mode-dropdown" hidden>
+                      <button class="ai-mode-option active" type="button" data-ai-mode="ask">Ask</button>
+                      <button class="ai-mode-option" type="button" data-ai-mode="agent">Agent</button>
+                    </div>
+                  </div>
                 </div>
                 <div class="ai-composer-right">
-                  <button class="ai-icon" type="button" aria-label="Voice input">
-                    <svg data-lucide="mic" width="16" height="16"></svg>
-                  </button>
                   <button class="ai-send" type="submit" aria-label="Send message">
-                    <svg data-lucide="arrow-up" width="16" height="16"></svg>
+                    <svg data-lucide="arrow-up" width="14" height="14"></svg>
                   </button>
                 </div>
-              </div>
-              <div class="ai-composer-info">
-                <span class="ai-info-text">Responses use your connected healthcare data</span>
               </div>
             </form>
 
@@ -144,21 +145,22 @@
                 </div>
                 <div class="ai-composer-bar">
                   <div class="ai-composer-left">
-                    <button class="ai-icon" type="button" aria-label="Attach file">
-                      <svg data-lucide="paperclip" width="16" height="16"></svg>
-                    </button>
+                    <div class="ai-mode-pill" id="ai-mode-pill-chat">
+                      <button class="ai-mode-pill-btn" type="button">
+                        <span class="ai-mode-pill-label">Ask</span>
+                        <svg data-lucide="chevron-down" width="14" height="14"></svg>
+                      </button>
+                      <div class="ai-mode-dropdown" hidden>
+                        <button class="ai-mode-option active" type="button" data-ai-mode="ask">Ask</button>
+                        <button class="ai-mode-option" type="button" data-ai-mode="agent">Agent</button>
+                      </div>
+                    </div>
                   </div>
                   <div class="ai-composer-right">
-                    <button class="ai-icon" type="button" aria-label="Voice input">
-                      <svg data-lucide="mic" width="16" height="16"></svg>
-                    </button>
                     <button class="ai-send" type="submit" aria-label="Send message">
-                      <svg data-lucide="arrow-up" width="16" height="16"></svg>
+                      <svg data-lucide="arrow-up" width="14" height="14"></svg>
                     </button>
                   </div>
-                </div>
-                <div class="ai-composer-info">
-                  <span class="ai-info-text">Responses use your connected healthcare data</span>
                 </div>
               </div>
             </form>

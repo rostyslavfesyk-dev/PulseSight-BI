@@ -3417,7 +3417,7 @@ h3,
   position: sticky;
   top: 0;
   height: 100vh;
-  background: #f5f7fb;
+  background: #ffffff;
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -3660,7 +3660,7 @@ h3,
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: 24px 20px 20px;
+  padding: 24px 12px 8px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -3676,11 +3676,11 @@ h3,
 
 .ai-home {
   flex: 1;
-  display: grid;
-  align-content: center;
-  justify-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 28px;
-  padding-bottom: 40px;
+  padding-bottom: 0;
 }
 
 .ai-hero {
@@ -3700,20 +3700,25 @@ h3,
 }
 
 .ai-hero h2 {
-  font-size: var(--text-6xl);
+  font-size: var(--text-2xl);
   font-weight: var(--fw-semibold);
   letter-spacing: -0.02em;
 }
 
 .ai-composer {
-  width: min(720px, 100%);
+  width: 100%;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
-  padding: 18px;
+  padding: 14px;
   display: grid;
-  gap: 14px;
+  gap: 10px;
+}
+
+.ai-home > .ai-composer {
+  order: 3;
+  margin-top: auto;
 }
 
 .ai-composer textarea {
@@ -3723,10 +3728,79 @@ h3,
   resize: none;
   background: transparent;
   font-family: inherit;
-  font-size: var(--text-xl);
+  font-size: var(--text-base);
   line-height: var(--lh-relaxed);
-  min-height: 60px;
+  min-height: 44px;
   color: var(--ink);
+}
+
+/* ─── AI Mode Pill Dropdown (Ask / Agent) ──────────────────────────────── */
+.ai-mode-pill {
+  position: relative;
+}
+
+.ai-mode-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px 4px 12px;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  cursor: pointer;
+  transition: var(--transition-fast);
+  line-height: 1.4;
+}
+
+.ai-mode-pill-btn:hover {
+  background: var(--panel);
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.ai-mode-pill-btn svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.ai-mode-dropdown {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  padding: 4px;
+  min-width: 120px;
+  z-index: 20;
+}
+
+.ai-mode-option {
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  color: var(--ink);
+  padding: 7px 12px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  text-align: left;
+  transition: var(--transition-fast);
+}
+
+.ai-mode-option:hover {
+  background: var(--bg);
+}
+
+.ai-mode-option.active {
+  color: var(--accent);
 }
 
 .ai-composer-bar {
@@ -3850,8 +3924,8 @@ h3,
 }
 
 .ai-send {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   flex-shrink: 0;
   border: none;
@@ -3875,10 +3949,11 @@ h3,
 }
 
 .ai-chips {
-  width: min(720px, 100%);
+  width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  order: 2;
 }
 
 .ai-chip {
@@ -3890,12 +3965,13 @@ h3,
 .ai-suggestion-card {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 18px;
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
   text-align: left;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
   box-shadow: var(--shadow-sm);
 }
 
@@ -3912,20 +3988,20 @@ h3,
 .ai-suggestion-icon {
   color: var(--muted);
   display: block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
 }
 
 .ai-suggestion-title {
-  font-size: var(--text-md);
-  font-weight: var(--fw-semibold);
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
   color: var(--ink);
-  display: block;
+  display: inline;
 }
 
 .ai-suggestion-desc {
-  font-size: var(--text-sm);
-  color: var(--muted);
-  line-height: var(--lh-snug);
-  display: block;
+  display: none;
 }
 
 .ai-composer-info {
