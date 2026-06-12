@@ -84,7 +84,8 @@ const DEFAULT_VIZ_FOR_DATA = {
   quality: "table",
   operations: "table",
   revenueCycle: "bar",
-  careGaps: "table"
+  careGaps: "table",
+  populationHealth: "bar"
 };
 
 const DEFAULT_DATA_FOR_VIZ = {
@@ -102,6 +103,9 @@ const makeData = (overrides) => ({
   columns: null,
   rows: null,
   notes: null,
+  segments: null,
+  items: null,
+  points: null,
   ...overrides
 });
 
@@ -143,6 +147,7 @@ const inferDataKey = (message = "") => {
     return "revenueCycle";
   }
   if (msg.includes("care gap") || msg.includes("gap")) return "careGaps";
+  if (msg.includes("population") || msg.includes("cohort") || msg.includes("risk distribution") || msg.includes("equity")) return "populationHealth";
   if (msg.includes("satisfaction") || msg.includes("kpi")) return "kpis";
   return "trends";
 };
@@ -286,6 +291,21 @@ const buildVisualWidget = (data, dataKey, vizType, message = "") => {
         series: [kpis.operatingMargin ?? 0, kpis.averageLosDays ?? 0, kpis.readmissionRate ?? 0]
       }
     };
+  }
+
+  if (dataKey === "populationHealth") {
+    const ph = data?.populationHealth || {};
+    const risk = ph.riskDistribution || [];
+    if (risk.length) {
+      return {
+        type,
+        title: "Population Risk Distribution",
+        data: {
+          labels: risk.map((r) => r.bucket),
+          series: risk.map((r) => r.patients)
+        }
+      };
+    }
   }
 
   return null;
@@ -542,8 +562,480 @@ const buildPreferredWidget = (data, preferences) => {
   return buildWidgetForData(data, resolvedDataKey, vizType);
 };
 
-function buildMockResponse(message, data, preferences) {
+const resolveDashboardMode = (text) => {
+  const t = text.toLowerCase();
+  if (t.includes("revenue") || t.includes("claims")) return "revenue";
+  if (t.includes("operation") || t.includes("staffing")) return "operations";
+  if (t.includes("quality") || t.includes("safety")) return "quality";
+  if (t.includes("population") || t.includes("care gap")) return "population";
+  return "executive";
+};
+
+/* ─── Layer 1: Intent Classifier ──────────────────────────────────────── */
+function classifyIntent(message) {
+  const t = (message || "").toLowerCase();
+  if (/top\s*\d+|rank|worst|best|highest|lowest|outlier|bottom/.test(t)) return "rank";
+  if (/driv|caus|why|increas|decreas|spike|drop|factor|contrib|investigat/.test(t)) return "investigate";
+  if (/compar|vs\.?|versus|differ|between/.test(t)) return "compare";
+  if (/trend|month|over time|quarter|trajectory|history/.test(t)) return "trend";
+  return "summarize";
+}
+
+/* ─── Layer 2: Analytics Engine ───────────────────────────────────────── */
+function computeFacilityScores(data) {
+  const facilities = data?.facilities || [];
+  return facilities.map(f => {
+    const quality = f.qualityScore ?? 0;
+    const readmInv = 100 - (f.readmissionRate ?? 0);
+    const satisfaction = (data?.kpis?.patientSatisfaction ?? 0) * 20; // scale 5→100
+    const composite = Math.round((quality + readmInv + satisfaction) / 3 * 10) / 10;
+    return { name: f.name, composite, quality, readmissionRate: f.readmissionRate ?? 0, margin: f.margin ?? 0, capacity: f.capacity ?? 0 };
+  }).sort((a, b) => a.composite - b.composite);
+}
+
+function computeKpiAlerts(data) {
+  const alerts = [];
+  const ek = data?.executiveKpis || {};
+  for (const [key, obj] of Object.entries(ek)) {
+    if (!obj || typeof obj !== "object" || !("value" in obj)) continue;
+    const { value, target, previous } = obj;
+    if (target != null && value != null) {
+      const lowerIsBetter = ["hospitalizationRate", "bloodstreamInfectionRate", "badDebtRate", "clinicsNeedingAttention"].includes(key);
+      const missed = lowerIsBetter ? value > target : value < target;
+      if (missed) {
+        const gap = Math.abs(value - target);
+        const change = previous != null ? value - previous : null;
+        alerts.push({ metric: key, value, target, gap: Math.round(gap * 100) / 100, change, lowerIsBetter });
+      }
+    }
+  }
+  // Also check quality metrics
+  (data?.quality || []).forEach(q => {
+    if (q.value < q.target) {
+      alerts.push({ metric: q.metric, value: q.value, target: q.target, gap: Math.round((q.target - q.value) * 100) / 100, change: null, lowerIsBetter: false });
+    }
+  });
+  return alerts;
+}
+
+function computeTrendDirections(data) {
+  const regions = data?.populationHealth?.regions || [];
+  return regions.map(r => {
+    const trend = r.trend || [];
+    const recent = trend.slice(-3);
+    let direction = "flat";
+    if (recent.length >= 2) {
+      const first = recent[0];
+      const last = recent[recent.length - 1];
+      const delta = last - first;
+      if (delta > 1) direction = "up";
+      else if (delta < -1) direction = "down";
+    }
+    return { region: r.name, patients: r.patients, avgRisk: r.avgRisk, direction, latest: trend[trend.length - 1] ?? 0 };
+  });
+}
+
+function extractQueryMetric(message) {
+  const t = (message || "").toLowerCase();
+  if (/readmi|readm/.test(t)) return "readmission";
+  if (/cost|expense|spend/.test(t)) return "cost";
+  if (/quality|score/.test(t)) return "quality";
+  if (/margin|profit|revenue/.test(t)) return "margin";
+  if (/capacity|bed|occupancy/.test(t)) return "capacity";
+  if (/los|length of stay/.test(t)) return "los";
+  if (/satisfaction/.test(t)) return "satisfaction";
+  if (/hospital|admission/.test(t)) return "hospitalization";
+  if (/infection|clabsi|sepsis/.test(t)) return "infection";
+  if (/denial|claim|ar\b/.test(t)) return "denials";
+  if (/care gap|gap|screening/.test(t)) return "careGaps";
+  if (/payer|medicare|medicaid/.test(t)) return "payerMix";
+  return "general";
+}
+
+function buildDataContext(data, intent, message) {
+  const facilityScores = computeFacilityScores(data);
+  const kpiAlerts = computeKpiAlerts(data);
+  const trendDirections = computeTrendDirections(data);
+  const metric = extractQueryMetric(message);
+  const period = data?.meta?.period || "FY2026 YTD";
+
+  const base = { intent, period, metric, facilityScores, kpiAlerts, trendDirections };
+
+  const ek = data?.executiveKpis || {};
+  const kpis = data?.kpis || {};
+  const trends = data?.trends || {};
+  const facilities = data?.facilities || [];
+  const serviceLines = data?.serviceLines || [];
+  const cohorts = data?.populationHealth?.highRiskCohorts || [];
+  const careGaps = data?.careGaps || [];
+  const quality = data?.quality || [];
+  const revenueCycle = data?.revenueCycle || {};
+  const payerMix = data?.payerMix || [];
+
+  switch (intent) {
+    case "rank": {
+      // Sort facilities/serviceLines/cohorts by the relevant metric
+      let ranked = [];
+      if (metric === "quality") {
+        ranked = [...facilities].sort((a, b) => (a.qualityScore ?? 0) - (b.qualityScore ?? 0));
+      } else if (metric === "margin" || metric === "revenue") {
+        ranked = [...serviceLines].sort((a, b) => (a.margin ?? 0) - (b.margin ?? 0));
+      } else if (metric === "readmission" || metric === "hospitalization") {
+        ranked = cohorts.length
+          ? [...cohorts].sort((a, b) => (b.readmission ?? 0) - (a.readmission ?? 0))
+          : [...facilities].sort((a, b) => (b.readmissionRate ?? 0) - (a.readmissionRate ?? 0));
+      } else if (metric === "cost") {
+        ranked = [...cohorts].sort((a, b) => (b.costPerMember ?? 0) - (a.costPerMember ?? 0));
+      } else if (metric === "careGaps") {
+        ranked = [...careGaps].sort((a, b) => (b.members ?? 0) - (a.members ?? 0));
+      } else {
+        // Default: rank facilities by composite score
+        ranked = facilityScores;
+      }
+      // Extract top N from message or default to 10
+      const nMatch = message.match(/top\s*(\d+)/i);
+      const n = nMatch ? parseInt(nMatch[1], 10) : 10;
+      base.analysisData = { ranked: ranked.slice(0, n), totalItems: ranked.length, topN: n };
+      break;
+    }
+    case "investigate": {
+      // Find what's changing and what correlates
+      const trendData = {
+        months: trends.months || [],
+        readmissionRate: trends.readmissionRate || [],
+        netRevenue: trends.netRevenue || [],
+        averageLosDays: trends.averageLosDays || []
+      };
+      const cohortAnalysis = cohorts.map(c => ({
+        cohort: c.cohort, riskScore: c.riskScore, readmission: c.readmission, costPerMember: c.costPerMember
+      })).sort((a, b) => b.readmission - a.readmission);
+      base.analysisData = { trendData, cohortAnalysis, kpiAlerts, qualityGaps: quality.filter(q => q.value < q.target) };
+      break;
+    }
+    case "compare": {
+      // Extract two entities to compare
+      const entityNames = [];
+      const allEntities = [
+        ...facilities.map(f => ({ ...f, entityType: "facility" })),
+        ...serviceLines.map(s => ({ ...s, name: s.service, entityType: "serviceLine" }))
+      ];
+      const words = message.toLowerCase();
+      for (const e of allEntities) {
+        if (words.includes((e.name || e.service || "").toLowerCase())) {
+          entityNames.push(e);
+        }
+      }
+      // If we can't find explicit entities, compare top 2 by metric
+      if (entityNames.length < 2) {
+        const sorted = [...serviceLines].sort((a, b) => (b.discharges ?? 0) - (a.discharges ?? 0));
+        base.analysisData = { entities: sorted.slice(0, 2).map(s => ({ name: s.service, discharges: s.discharges, margin: s.margin })), compareType: "serviceLines" };
+      } else {
+        base.analysisData = { entities: entityNames.slice(0, 2), compareType: entityNames[0]?.entityType || "mixed" };
+      }
+      break;
+    }
+    case "trend": {
+      const trendSeries = {
+        months: trends.months || [],
+        readmissionRate: trends.readmissionRate || [],
+        netRevenue: trends.netRevenue || [],
+        averageLosDays: trends.averageLosDays || [],
+        caseMixIndex: trends.caseMixIndex || []
+      };
+      // Add payer mix if relevant
+      if (metric === "payerMix") {
+        trendSeries.payerMix = payerMix;
+        trendSeries.regionTrends = trendDirections;
+      }
+      // Compute YoY deltas
+      const computeDelta = (arr) => {
+        if (!arr || arr.length < 2) return null;
+        const latest = arr[arr.length - 1];
+        const first = arr[0];
+        return { latest, first, change: Math.round((latest - first) * 100) / 100, changePct: first !== 0 ? Math.round(((latest - first) / first) * 1000) / 10 : 0 };
+      };
+      trendSeries.deltas = {
+        readmission: computeDelta(trends.readmissionRate),
+        revenue: computeDelta(trends.netRevenue),
+        los: computeDelta(trends.averageLosDays)
+      };
+      base.analysisData = trendSeries;
+      break;
+    }
+    case "summarize":
+    default: {
+      // Top alerts + opportunities + key metrics
+      const topAlerts = kpiAlerts.slice(0, 3);
+      const opportunities = [...serviceLines].sort((a, b) => (b.margin ?? 0) - (a.margin ?? 0)).slice(0, 3).map(s => ({ service: s.service, margin: s.margin, discharges: s.discharges }));
+      const worstFacility = facilityScores[0] || null;
+      const bestFacility = facilityScores[facilityScores.length - 1] || null;
+      const gapsWorsening = careGaps.filter(g => g.trend === "up");
+      base.analysisData = {
+        topAlerts,
+        opportunities,
+        worstFacility,
+        bestFacility,
+        gapsWorsening,
+        keyMetrics: {
+          readmissionRate: kpis.readmissionRate,
+          operatingMargin: kpis.operatingMargin,
+          patientSatisfaction: kpis.patientSatisfaction,
+          avgLos: kpis.averageLosDays
+        },
+        revenueCycle: {
+          denialRate: revenueCycle.denialRate,
+          daysInAr: revenueCycle.daysInAr,
+          cleanClaims: revenueCycle.claimsCleanRate
+        }
+      };
+      break;
+    }
+  }
+
+  return base;
+}
+
+/* ─── Layer 3: Agent Response Builder (data-driven mock) ──────────────── */
+function buildAgentResponse(data, intent, message, context) {
+  const kpis = data?.kpis || {};
+  const trends = data?.trends || {};
+  const months = trends.months || [];
+  const facilities = data?.facilities || [];
+  const serviceLines = data?.serviceLines || [];
+  const cohorts = data?.populationHealth?.highRiskCohorts || [];
+  const careGaps = data?.careGaps || [];
+  const payerMix = data?.payerMix || [];
+  const revenueCycle = data?.revenueCycle || {};
+  const quality = data?.quality || [];
+  const ad = context.analysisData || {};
+
+  const fmtPct = (v) => `${v ?? 0}%`;
+  const fmtNum = (v) => v != null ? (typeof v === "number" && v >= 1000 ? v.toLocaleString() : String(v)) : "—";
+
+  let kpiStrip = [];
+  let widgets = [];
+  let answerText = "";
+
+  switch (intent) {
+    case "rank": {
+      const ranked = ad.ranked || [];
+      const total = ad.totalItems || ranked.length;
+      const topN = ad.topN || 10;
+
+      // Determine what we're ranking
+      const isServiceLines = ranked.length > 0 && ranked[0]?.service != null;
+      const isCohorts = ranked.length > 0 && ranked[0]?.cohort != null;
+      const isCareGaps = ranked.length > 0 && ranked[0]?.gap != null;
+
+      if (isCohorts) {
+        const worst = ranked[0] || {};
+        const best = ranked[ranked.length - 1] || {};
+        kpiStrip = [
+          { label: "Total Cohorts", value: fmtNum(total) },
+          { label: "Highest Risk", value: `${worst.cohort || "—"} (${worst.readmission ?? 0}%)` },
+          { label: "Avg Readmission", value: fmtPct(Math.round(ranked.reduce((s, c) => s + (c.readmission ?? 0), 0) / (ranked.length || 1) * 10) / 10) },
+          { label: "Lowest Risk", value: `${best.cohort || "—"} (${best.readmission ?? 0}%)` }
+        ];
+        widgets = [
+          { type: "table", title: `Top ${topN} High-Risk Cohorts`, data: makeData({ columns: ["Cohort", "Risk Score", "Readmission %", "Cost/Member"], rows: ranked.map(c => [c.cohort, c.riskScore, `${c.readmission}%`, `$${(c.costPerMember ?? 0).toLocaleString()}`]) }) },
+          { type: "bar", title: "Readmission by Cohort", data: makeData({ labels: ranked.map(c => c.cohort), series: ranked.map(c => c.readmission ?? 0) }) }
+        ];
+        answerText = `Identified ${ranked.length} high-risk cohorts. ${worst.cohort} has the highest readmission rate at ${worst.readmission}%.`;
+      } else if (isCareGaps) {
+        kpiStrip = [
+          { label: "Total Gaps", value: fmtNum(total) },
+          { label: "Most Affected", value: `${ranked[0]?.gap || "—"} (${ranked[0]?.members || 0})` },
+          { label: "Worsening", value: fmtNum(ranked.filter(g => g.trend === "up").length) },
+          { label: "Improving", value: fmtNum(ranked.filter(g => g.trend === "down").length) }
+        ];
+        widgets = [
+          { type: "bar", title: "Care Gaps by Members", data: makeData({ labels: ranked.map(g => g.gap), series: ranked.map(g => g.members ?? 0) }) },
+          { type: "table", title: "Care Gap Details", data: makeData({ columns: ["Gap", "Members", "Previous", "Trend"], rows: ranked.map(g => [g.gap, g.members, g.previousMembers ?? "—", g.trend]) }) }
+        ];
+        answerText = `Showing ${ranked.length} care gaps ranked by affected members. ${ranked[0]?.gap} affects the most members (${ranked[0]?.members}).`;
+      } else if (isServiceLines) {
+        kpiStrip = [
+          { label: "Service Lines", value: fmtNum(total) },
+          { label: "Lowest Margin", value: `${ranked[0]?.service || "—"} (${ranked[0]?.margin ?? 0}%)` },
+          { label: "Avg Margin", value: fmtPct(Math.round(ranked.reduce((s, r) => s + (r.margin ?? 0), 0) / (ranked.length || 1) * 10) / 10) },
+          { label: "Total Discharges", value: fmtNum(ranked.reduce((s, r) => s + (r.discharges ?? 0), 0)) }
+        ];
+        widgets = [
+          { type: "bar", title: "Service Line Margins", data: makeData({ labels: ranked.map(s => s.service), series: ranked.map(s => s.margin ?? 0) }) },
+          { type: "table", title: "Service Line Rankings", data: makeData({ columns: ["Service", "Discharges", "Margin"], rows: ranked.map(s => [s.service, s.discharges, `${s.margin}%`]) }) }
+        ];
+        answerText = `Ranked ${ranked.length} service lines by margin. ${ranked[0]?.service} has the lowest margin at ${ranked[0]?.margin}%.`;
+      } else {
+        // Facility ranking (default)
+        const scores = context.facilityScores || [];
+        const worst = scores[0] || {};
+        const best = scores[scores.length - 1] || {};
+        kpiStrip = [
+          { label: "Total Facilities", value: fmtNum(facilities.length) },
+          { label: "Avg Score", value: fmtNum(Math.round(scores.reduce((s, f) => s + f.composite, 0) / (scores.length || 1) * 10) / 10) },
+          { label: "Needs Review", value: `${worst.name || "—"} (${worst.composite})` },
+          { label: "Best Performer", value: `${best.name || "—"} (${best.composite})` }
+        ];
+        widgets = [
+          { type: "table", title: "Facilities Ranked by Composite Score", data: makeData({ columns: ["Facility", "Composite", "Quality", "Readmission", "Margin"], rows: scores.map(f => [f.name, f.composite, f.quality, `${f.readmissionRate}%`, `${f.margin}%`]) }) },
+          { type: "bar", title: "Composite Scores", data: makeData({ labels: scores.map(f => f.name), series: scores.map(f => f.composite) }) }
+        ];
+        answerText = `Ranked ${scores.length} facilities by composite clinical score. ${worst.name} scores lowest at ${worst.composite} and may need review.`;
+      }
+      break;
+    }
+
+    case "investigate": {
+      const trendData = ad.trendData || {};
+      const cohortAnalysis = ad.cohortAnalysis || [];
+      const qualityGaps = ad.qualityGaps || [];
+      const alerts = ad.kpiAlerts || [];
+
+      const topCohort = cohortAnalysis[0] || {};
+      const readmTrend = trendData.readmissionRate || [];
+      const latestReadm = readmTrend[readmTrend.length - 1] ?? kpis.readmissionRate ?? 0;
+      const prevReadm = readmTrend[0] ?? latestReadm;
+      const readmChange = Math.round((latestReadm - prevReadm) * 100) / 100;
+
+      kpiStrip = [
+        { label: "Readmission Rate", value: fmtPct(latestReadm) },
+        { label: "Change (Period)", value: `${readmChange > 0 ? "+" : ""}${readmChange}%` },
+        { label: "Top Driver", value: topCohort.cohort || "—" },
+        { label: "Quality Gaps", value: fmtNum(qualityGaps.length) }
+      ];
+
+      widgets = [
+        { type: "line", title: "Readmission Trend (6mo)", data: makeData({ labels: trendData.months || months, series: readmTrend }) },
+        { type: "bar", title: "Contributing Factors — Cohort Readmission Rates", data: makeData({ labels: cohortAnalysis.slice(0, 6).map(c => c.cohort), series: cohortAnalysis.slice(0, 6).map(c => c.readmission) }) },
+        { type: "table", title: "High-Risk Cohort Details", data: makeData({ columns: ["Cohort", "Risk Score", "Readmission %", "Cost/Member"], rows: cohortAnalysis.slice(0, 6).map(c => [c.cohort, c.riskScore, `${c.readmission}%`, `$${(c.costPerMember ?? 0).toLocaleString()}`]) }) }
+      ];
+      answerText = `Readmission rate is ${latestReadm}% (${readmChange > 0 ? "up" : "down"} ${Math.abs(readmChange)}% over the period). The ${topCohort.cohort || "top"} cohort is the primary driver at ${topCohort.readmission ?? 0}% readmission.`;
+      break;
+    }
+
+    case "compare": {
+      const entities = ad.entities || [];
+      const a = entities[0] || {};
+      const b = entities[1] || {};
+      const aName = a.name || a.service || "Entity A";
+      const bName = b.name || b.service || "Entity B";
+
+      kpiStrip = [
+        { label: aName, value: a.margin != null ? fmtPct(a.margin) : fmtNum(a.discharges ?? a.qualityScore ?? 0) },
+        { label: bName, value: b.margin != null ? fmtPct(b.margin) : fmtNum(b.discharges ?? b.qualityScore ?? 0) },
+        { label: "Delta", value: a.margin != null && b.margin != null ? `${Math.round((a.margin - b.margin) * 10) / 10}%` : "—" },
+        { label: "Category", value: ad.compareType || "—" }
+      ];
+
+      // Build comparison table
+      const compRows = [];
+      if (a.discharges != null) compRows.push(["Discharges", fmtNum(a.discharges), fmtNum(b.discharges ?? 0)]);
+      if (a.margin != null) compRows.push(["Margin", fmtPct(a.margin), fmtPct(b.margin ?? 0)]);
+      if (a.qualityScore != null) compRows.push(["Quality Score", fmtNum(a.qualityScore), fmtNum(b.qualityScore ?? 0)]);
+      if (a.readmissionRate != null) compRows.push(["Readmission", fmtPct(a.readmissionRate), fmtPct(b.readmissionRate ?? 0)]);
+      if (a.capacity != null) compRows.push(["Capacity", fmtPct(a.capacity), fmtPct(b.capacity ?? 0)]);
+      if (compRows.length === 0) compRows.push(["Discharges", fmtNum(a.discharges ?? 0), fmtNum(b.discharges ?? 0)]);
+
+      widgets = [
+        { type: "table", title: `${aName} vs ${bName}`, data: makeData({ columns: ["Metric", aName, bName], rows: compRows }) },
+        { type: "bar", title: "Side-by-Side Comparison", data: makeData({ labels: [aName, bName], series: [a.margin ?? a.discharges ?? 0, b.margin ?? b.discharges ?? 0] }) }
+      ];
+      answerText = `Comparing ${aName} and ${bName}. ${a.margin != null ? `${aName} has a ${a.margin}% margin vs ${bName} at ${b.margin ?? 0}%.` : `${aName} has ${a.discharges ?? 0} discharges vs ${bName} with ${b.discharges ?? 0}.`}`;
+      break;
+    }
+
+    case "trend": {
+      const trendMonths = ad.months || months;
+      const deltas = ad.deltas || {};
+      const readmDelta = deltas.readmission || {};
+      const revDelta = deltas.revenue || {};
+
+      kpiStrip = [
+        { label: "Readmission (Latest)", value: fmtPct(readmDelta.latest ?? kpis.readmissionRate ?? 0) },
+        { label: "Revenue (Latest)", value: `$${(revDelta.latest ?? 0).toFixed(1)}M` },
+        { label: "Readm. Change", value: `${(readmDelta.change ?? 0) > 0 ? "+" : ""}${readmDelta.change ?? 0}%` },
+        { label: "Revenue Change", value: `${(revDelta.changePct ?? 0) > 0 ? "+" : ""}${revDelta.changePct ?? 0}%` }
+      ];
+
+      const mainSeries = context.metric === "payerMix"
+        ? { type: "bar", title: "Current Payer Mix", data: makeData({ labels: payerMix.map(p => p.payer), series: payerMix.map(p => p.share) }) }
+        : { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: trendMonths, series: ad.readmissionRate || trends.readmissionRate || [] }) };
+
+      widgets = [
+        mainSeries,
+        { type: "line", title: "Net Revenue Trend ($M)", data: makeData({ labels: trendMonths, series: ad.netRevenue || trends.netRevenue || [] }) },
+        { type: "table", title: "Trend Summary", data: makeData({ columns: ["Metric", "Start", "Latest", "Change"], rows: [
+          ["Readmission", fmtPct(readmDelta.first ?? 0), fmtPct(readmDelta.latest ?? 0), `${readmDelta.change ?? 0}%`],
+          ["Revenue ($M)", `$${(revDelta.first ?? 0).toFixed(1)}`, `$${(revDelta.latest ?? 0).toFixed(1)}`, `${revDelta.changePct ?? 0}%`]
+        ] }) }
+      ];
+
+      if (context.metric === "payerMix" && ad.regionTrends) {
+        widgets.push({ type: "table", title: "Regional Risk Trends", data: makeData({ columns: ["Region", "Patients", "Avg Risk", "Direction"], rows: ad.regionTrends.map(r => [r.region, fmtNum(r.patients), r.avgRisk, r.direction]) }) });
+      }
+
+      answerText = `Readmission has ${readmDelta.change > 0 ? "increased" : "decreased"} by ${Math.abs(readmDelta.change ?? 0)}% over the period. Revenue is at $${(revDelta.latest ?? 0).toFixed(1)}M (${revDelta.changePct > 0 ? "up" : "down"} ${Math.abs(revDelta.changePct ?? 0)}%).`;
+      break;
+    }
+
+    case "summarize":
+    default: {
+      const topAlerts = ad.topAlerts || [];
+      const opps = ad.opportunities || [];
+      const worstF = ad.worstFacility || {};
+      const bestF = ad.bestFacility || {};
+      const km = ad.keyMetrics || {};
+      const rc = ad.revenueCycle || {};
+      const gapsW = ad.gapsWorsening || [];
+
+      kpiStrip = [
+        { label: "Readmission Rate", value: fmtPct(km.readmissionRate ?? 0) },
+        { label: "Operating Margin", value: fmtPct(km.operatingMargin ?? 0) },
+        { label: "Avg LOS", value: `${km.avgLos ?? 0} days` },
+        { label: "Satisfaction", value: fmtNum(km.patientSatisfaction ?? 0) }
+      ];
+
+      // Alerts table
+      const alertRows = topAlerts.map(a => [
+        a.metric.replace(/([A-Z])/g, " $1").trim(), fmtNum(a.value),
+        fmtNum(a.target), a.lowerIsBetter ? "Lower is better" : "Higher is better"
+      ]);
+      if (gapsW.length) {
+        gapsW.forEach(g => alertRows.push([`Care Gap: ${g.gap}`, fmtNum(g.members), "—", "Worsening"]));
+      }
+
+      widgets = [
+        { type: "table", title: "Action Items — Metrics Missing Targets", data: makeData({ columns: ["Metric", "Actual", "Target", "Note"], rows: alertRows.length ? alertRows : [["All metrics on track", "—", "—", "—"]] }) },
+        { type: "bar", title: "Top Revenue Opportunities", data: makeData({ labels: opps.map(o => o.service), series: opps.map(o => o.margin) }) },
+        { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: months, series: trends.readmissionRate || [] }) }
+      ];
+
+      const alertCount = topAlerts.length + gapsW.length;
+      answerText = `${alertCount} metric${alertCount !== 1 ? "s" : ""} need attention. ${worstF.name ? `${worstF.name} scores lowest (${worstF.composite}).` : ""} Top revenue opportunity: ${opps[0]?.service || "—"} at ${opps[0]?.margin ?? 0}% margin.`;
+      break;
+    }
+  }
+
+  return {
+    kind: "both",
+    message: `Agent analysis (${intent})`,
+    answer_text: answerText,
+    widgets: sanitizeWidgets(widgets),
+    dashboard_mode: null,
+    agent_kpis: kpiStrip
+  };
+}
+
+function buildMockResponse(message, data, preferences, mode) {
   const text = String(message || "").toLowerCase();
+
+  // Layer 7: Agent mode — use analytics engine for data-driven responses
+  if (mode === "agent") {
+    const intent = classifyIntent(message);
+    const ctx = buildDataContext(data, intent, message);
+    return buildAgentResponse(data, intent, message, ctx);
+  }
+
   const isDashboardRequest =
     text.includes("widget") ||
     text.includes("dashboard") ||
@@ -559,13 +1051,16 @@ function buildMockResponse(message, data, preferences) {
 
   const { hasPreference } = normalizePreferences(preferences);
 
+  const dashboardMode = null;
+
   if (!isDashboardRequest && !hasPreference) {
     return {
       kind: "text",
       message: "Mock response mode",
       answer_text:
         "I can answer general questions once the OpenAI API call is enabled. In mock mode, I can only generate example dashboard widgets. If you'd like, ask me to create a KPI, trend line, payer mix bar chart, or a facility table.",
-      widgets: null
+      widgets: null,
+      dashboard_mode: dashboardMode
     };
   }
 
@@ -576,7 +1071,8 @@ function buildMockResponse(message, data, preferences) {
         kind: "widgets",
         message: "Mock response mode",
         answer_text: "Generated with your selected data and visualization type.",
-        widgets: sanitizeWidgets([preferred])
+        widgets: sanitizeWidgets([preferred]),
+        dashboard_mode: dashboardMode
       };
     }
   }
@@ -699,12 +1195,14 @@ function buildMockResponse(message, data, preferences) {
     message: "Mock response mode",
     answer_text:
       "I can generate real answers once the OpenAI API project has billing/trial credits enabled. For now, here are mocked widgets based on your prompt.",
-    widgets: sanitizeWidgets(widgets)
+    widgets: sanitizeWidgets(widgets),
+    dashboard_mode: dashboardMode
   };
 }
 
 app.post("/api/ai", async (req, res) => {
-  const { message, data, preferences } = req.body || {};
+  const { message, preferences, mode } = req.body || {};
+  const data = req.body?.data && Object.keys(req.body.data).length ? req.body.data : loadBackendData();
 
   if (!message) {
     return res.status(400).json({ error: "Missing message" });
@@ -719,19 +1217,20 @@ app.post("/api/ai", async (req, res) => {
         kind: "widgets",
         message: "Selection enforced",
         answer_text: "Generated with your selected data and visualization type.",
-        widgets: [preferred]
+        widgets: [preferred],
+        dashboard_mode: null
       });
     }
 
     const useMock = aiMode === "mock" || !client;
     if (useMock) {
-      return res.json(buildMockResponse(message, data, preferences));
+      return res.json(buildMockResponse(message, data, preferences, mode));
     }
 
-    const systemPrompt =
+    const baseSystemPrompt =
       "You are a healthcare BI dashboard assistant embedded in a web dashboard. " +
       "Decide whether to respond with text, widgets, or both based on the user's request. " +
-      "If the user asks general questions unrelated to the dashboard/data, respond with kind='text' and put the answer in answer_text; set widgets=null. " +
+      "If the user asks general questions unrelated to the dashboard/data, respond with kind='text' and put the answer in answer_text; set widgets=null and dashboard_mode=null. " +
       "If the user asks for dashboard visuals/widgets, respond with kind='widgets' and set widgets to the widget array; set answer_text to a short explanation (or null). " +
       "If both are helpful, use kind='both'. " +
       "Return between 1-3 widgets depending on request complexity; simple KPI requests can be 1, trends/comparisons should include 2-3 supporting widgets. " +
@@ -743,19 +1242,44 @@ app.post("/api/ai", async (req, res) => {
       "Instead summarise what the data means in plain English (e.g. 'Revenue is trending up while readmissions are improving — overall a positive picture.'). " +
       "Return ONLY valid JSON that matches the schema. For any unused widget data fields, return null (not omitted).";
 
+    const agentAddendum =
+      " You are in agent mode — building an analytical dashboard. " +
+      "Set dashboard_mode to null (you are building a custom analytical dashboard, not selecting a preset). " +
+      "Build 3-6 widgets that directly answer the user's question using the pre-computed context. " +
+      "Every number in your response MUST come from the provided context — do not invent data. " +
+      "You may also return agent_kpis (array of {label, value} objects) to populate the KPI strip above the dashboard.";
+
+    const systemPrompt = mode === "agent"
+      ? baseSystemPrompt + agentAddendum
+      : baseSystemPrompt + " Set dashboard_mode to null.";
+
+    // For agent mode, send computed context instead of raw data
+    let userContent;
+    if (mode === "agent") {
+      const intent = classifyIntent(message);
+      const computedContext = buildDataContext(data, intent, message);
+      userContent =
+        `User request: ${message}\n\n` +
+        `Intent: ${intent}\n` +
+        `Period: ${computedContext.period}\n\n` +
+        `Preferences: data_key=${preferences?.dataKey || "auto"}, viz_type=${
+          preferences?.vizType || "auto"
+        }\n\n` +
+        `Computed Context: ${JSON.stringify(computedContext).slice(0, 4000)}`;
+    } else {
+      userContent =
+        `User request: ${message}\n\n` +
+        `Preferences: data_key=${preferences?.dataKey || "auto"}, viz_type=${
+          preferences?.vizType || "auto"
+        }\n\n` +
+        `Data (JSON): ${JSON.stringify(data).slice(0, 6000)}`;
+    }
+
     const response = await client.responses.create({
       model,
       input: [
         { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content:
-            `User request: ${message}\n\n` +
-            `Preferences: data_key=${preferences?.dataKey || "auto"}, viz_type=${
-              preferences?.vizType || "auto"
-            }\n\n` +
-            `Data (JSON): ${JSON.stringify(data).slice(0, 6000)}`
-        }
+        { role: "user", content: userContent }
       ],
       temperature: 0.2,
       // Responses API: structured output moved from `response_format` to `text.format`.
@@ -767,11 +1291,15 @@ app.post("/api/ai", async (req, res) => {
           schema: {
             type: "object",
             additionalProperties: false,
-            required: ["kind", "message", "answer_text", "widgets"],
+            required: ["kind", "message", "answer_text", "widgets", "dashboard_mode"],
             properties: {
               kind: { type: "string", enum: ["text", "widgets", "both"] },
               message: { type: "string" },
               answer_text: { type: ["string", "null"] },
+              dashboard_mode: {
+                type: ["string", "null"],
+                enum: ["executive", "revenue", "operations", "quality", "population", null]
+              },
               widgets: {
                 type: ["array", "null"],
                 items: {
@@ -781,14 +1309,14 @@ app.post("/api/ai", async (req, res) => {
                   properties: {
                     type: {
                       type: "string",
-                      enum: ["kpi", "line", "bar", "table", "note"]
+                      enum: ["kpi", "line", "bar", "table", "note", "donut", "list", "scatter", "treemap"]
                     },
                     title: { type: "string" },
                     data: {
                       type: "object",
                       additionalProperties: false,
                       // OpenAI strict schema requires `required` to include every key in `properties`.
-                      required: ["value", "trend", "labels", "series", "columns", "rows", "notes"],
+                      required: ["value", "trend", "labels", "series", "columns", "rows", "notes", "segments", "items", "points"],
                       properties: {
                         value: { type: ["string", "null"] },
                         trend: { type: ["string", "null"] },
@@ -802,7 +1330,45 @@ app.post("/api/ai", async (req, res) => {
                             items: { type: ["string", "number"] }
                           }
                         },
-                        notes: { type: ["array", "null"], items: { type: "string" } }
+                        notes: { type: ["array", "null"], items: { type: "string" } },
+                        segments: {
+                          type: ["array", "null"],
+                          items: {
+                            type: "object",
+                            additionalProperties: false,
+                            required: ["label", "value", "color"],
+                            properties: {
+                              label: { type: "string" },
+                              value: { type: "number" },
+                              color: { type: ["string", "null"] }
+                            }
+                          }
+                        },
+                        items: {
+                          type: ["array", "null"],
+                          items: {
+                            type: "object",
+                            additionalProperties: false,
+                            required: ["label", "value"],
+                            properties: {
+                              label: { type: "string" },
+                              value: { type: "string" }
+                            }
+                          }
+                        },
+                        points: {
+                          type: ["array", "null"],
+                          items: {
+                            type: "object",
+                            additionalProperties: false,
+                            required: ["x", "y", "label"],
+                            properties: {
+                              x: { type: "number" },
+                              y: { type: "number" },
+                              label: { type: "string" }
+                            }
+                          }
+                        }
                       }
                     }
                   }
@@ -832,7 +1398,7 @@ app.post("/api/ai", async (req, res) => {
 
     // If the user hasn't enabled billing, fall back to mock so the UI keeps working.
     if (String(code || "").includes("insufficient_quota") || status === 429) {
-      return res.json(buildMockResponse(message, data, preferences));
+      return res.json(buildMockResponse(message, data, preferences, mode));
     }
 
     return res.status(500).json({ error: "AI request failed", message: msg });

@@ -4181,6 +4181,70 @@ const revealDashboardBlocks = () => {
   });
 };
 
+/* ─── Agent Mode: Dashboard loading state (dim in-place) ───────────────── */
+let agentRequestId = 0;
+const contentEl = document.querySelector(".content");
+
+const dimDashboard = () => {
+  contentEl?.classList.add("dashboard-loading");
+};
+
+const undimDashboard = () => {
+  contentEl?.classList.remove("dashboard-loading");
+};
+
+/* ─── Agent Mode: Render rebuilt dashboard ─────────────────────────────── */
+const renderAgentDashboard = (payload, originalQuery) => {
+  let config = null;
+
+  // Strategy 1: server told us which dashboard preset to use
+  if (payload.dashboard_mode) {
+    config = buildDashboardConfig(payload.dashboard_mode, dataStore);
+  }
+
+  // Strategy 2: server provided widgets — convert to card format
+  if (!config && Array.isArray(payload.widgets) && payload.widgets.length) {
+    const cards = payload.widgets.map(mapAiWidgetToCard).filter(Boolean);
+    if (cards.length) {
+      // Use agent_kpis if provided, otherwise fall back to executive KPIs
+      let kpis;
+      if (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length) {
+        kpis = payload.agent_kpis.map(k => ({
+          label: k.label || "",
+          value: k.value || "—",
+          direction: "up",
+          trendText: ""
+        }));
+      } else {
+        const base = buildExecutiveConfig(dataStore || {});
+        kpis = base.kpis;
+      }
+      config = { kpis, cards };
+    }
+  }
+
+  // Strategy 3: client-side inference from query
+  if (!config) {
+    config = buildDashboardFromQuery(originalQuery);
+  }
+
+  if (!config) {
+    config = buildExecutiveConfig(dataStore || {});
+  }
+
+  currentDashboardConfig = config;
+  disposeAllEcharts();
+  renderKpis(config.kpis);
+  renderCards(config.cards);
+  revealDashboardBlocks();
+
+  // Update mode label if a preset was matched
+  if (payload.dashboard_mode) {
+    currentDashboardMode = payload.dashboard_mode;
+    setActiveModeButton(payload.dashboard_mode);
+  }
+};
+
 const handleSelectChange = (event) => {
   const target = event.target;
   if (!target) return;
@@ -4329,6 +4393,81 @@ const initChatKit = async () => {
   } catch (error) {
     console.warn("ChatKit init failed:", error);
     if (chatkitFallback) chatkitFallback.hidden = false;
+  }
+};
+
+/* ─── Agent Mode: Map AI widget → dashboard card format ───────────────── */
+const mapAiWidgetToCard = (widget) => {
+  if (!widget || !widget.type) return null;
+  const d = widget.data || {};
+  switch (widget.type) {
+    case "line":
+      return {
+        type: "line",
+        title: widget.title || "Trend",
+        labels: d.labels || [],
+        series: d.series || [],
+        wide: true,
+        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+      };
+    case "bar":
+      return {
+        type: "bar",
+        title: widget.title || "Chart",
+        labels: d.labels || [],
+        series: d.series || []
+      };
+    case "table":
+      return {
+        type: "table",
+        title: widget.title || "Table",
+        columns: d.columns || [],
+        rows: d.rows || []
+      };
+    case "note":
+      return {
+        type: "list",
+        title: widget.title || "Notes",
+        items: (d.notes || []).map((n) => ({ label: n, value: "" }))
+      };
+    case "donut": {
+      const segs = (d.segments || []).map(s => ({ label: s.label, value: s.value }));
+      const total = segs.reduce((sum, s) => sum + (s.value || 0), 0);
+      return {
+        type: "donut",
+        title: widget.title || "Distribution",
+        segments: segs,
+        totalLabel: total.toLocaleString(),
+        centerLabel: "",
+        list: segs.map(s => ({ label: s.label, value: `${s.value}%` }))
+      };
+    }
+    case "list":
+      return {
+        type: "list",
+        title: widget.title || "List",
+        items: (d.items || []).map(it => ({ label: it.label || "", value: it.value || "" }))
+      };
+    case "scatter":
+      return {
+        type: "scatter",
+        title: widget.title || "Scatter",
+        points: (d.points || []).map(p => ({ x: p.x, y: p.y, label: p.label || "" })),
+        options: { xLabel: d.xLabel || "", yLabel: d.yLabel || "" }
+      };
+    case "treemap":
+      return {
+        type: "treemap",
+        title: widget.title || "Treemap",
+        tiles: (d.segments || []).map(s => ({ label: s.label, value: s.value, color: s.color || null }))
+      };
+    default:
+      return {
+        type: "bar",
+        title: widget.title || "Chart",
+        labels: d.labels || [],
+        series: d.series || []
+      };
   }
 };
 
@@ -4948,7 +5087,7 @@ const sendMessage = async (message) => {
       }
       pendingClarification = null;
       message = combinedMessage;
-    } else if (isFirstChatMessage) {
+    } else if (isFirstChatMessage && aiRequestMode !== "agent") {
       const steps = buildClarifyingQuestions(message);
       const placeholder = createThinkingBubble();
       aiBody.appendChild(placeholder);
@@ -4987,10 +5126,49 @@ const sendMessage = async (message) => {
 
     const effectivePreferences = { ...preferences };
 
+    /* ── Agent mode: rebuild dashboard on the left side ──────────────────── */
+    if (aiRequestMode === "agent") {
+      const myRequestId = ++agentRequestId;
+
+      // 1. Dim existing dashboard in-place (cards stay visible but muted)
+      dimDashboard();
+
+      const response = await fetch("/api/ai", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, data: dataStore, preferences: effectivePreferences, mode: "agent" })
+      });
+      const payload = await response.json();
+
+      // Guard: abort if a newer request was fired
+      if (myRequestId !== agentRequestId) {
+        undimDashboard();
+        return;
+      }
+
+      if (payload.error) {
+        undimDashboard();
+        thinkingBubble.textContent = payload.message || payload.error;
+        return;
+      }
+
+      // 2. Undim → render new dashboard with fade-in
+      undimDashboard();
+      renderAgentDashboard(payload, message);
+
+      // 3. Show text-only answer in chat (no widget cards in chat)
+      const answer = payload.answer_text || payload.message || "Dashboard updated.";
+      const suggestions = buildSuggestions(message);
+      renderCombinedAiMessage(thinkingBubble, answer, [], suggestions);
+
+      return;
+    }
+
+    /* ── Ask mode: original chat-only flow (unchanged) ───────────────────── */
     const response = await fetch("/api/ai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, data: dataStore, preferences: effectivePreferences })
+      body: JSON.stringify({ message, data: dataStore, preferences: effectivePreferences, mode: "ask" })
     });
 
     const payload = await response.json();
