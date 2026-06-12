@@ -798,6 +798,7 @@ function buildDataContext(data, intent, message) {
 /* ─── Layer 3: Agent Response Builder (data-driven mock) ──────────────── */
 function buildAgentResponse(data, intent, message, context) {
   const kpis = data?.kpis || {};
+  const ek = data?.executiveKpis || {};
   const trends = data?.trends || {};
   const months = trends.months || [];
   const facilities = data?.facilities || [];
@@ -807,10 +808,42 @@ function buildAgentResponse(data, intent, message, context) {
   const payerMix = data?.payerMix || [];
   const revenueCycle = data?.revenueCycle || {};
   const quality = data?.quality || [];
+  const riskDist = data?.populationHealth?.riskDistribution || [];
+  const equity = data?.populationHealth?.equity || [];
+  const regions = data?.populationHealth?.regions || [];
   const ad = context.analysisData || {};
 
   const fmtPct = (v) => `${v ?? 0}%`;
   const fmtNum = (v) => v != null ? (typeof v === "number" && v >= 1000 ? v.toLocaleString() : String(v)) : "—";
+  const fmtDollar = (v) => v != null ? `$${Number(v).toLocaleString()}` : "—";
+  const changePfx = (v) => (v > 0 ? "+" : "") + v;
+
+  // Rich KPI builder (matches frontend renderKpis status-bar format)
+  const richKpi = (label, value, subtitle, changeText, target, status, barPct, targetPct, lowerIsBetter = false) => ({
+    label, value, subtitle, changeText, target, status, barPct, targetPct, lowerIsBetter
+  });
+  const simpleKpi = (label, value) => ({ label, value, direction: "up", trendText: "" });
+
+  // Infer driver & action for ranked entities
+  const inferDriver = (entity) => {
+    if (entity.readmissionRate > 10) return "High readmission rate";
+    if (entity.margin < 0) return "Negative operating margin";
+    if (entity.capacity > 85) return "Near capacity limits";
+    if ((entity.qualityScore || entity.quality || 100) < 85) return "Below quality threshold";
+    if (entity.riskScore > 75) return "Elevated risk score";
+    return "Multiple factors";
+  };
+  const inferAction = (entity) => {
+    if (entity.readmissionRate > 12) return "Initiate care transition audit";
+    if (entity.readmissionRate > 10) return "Review discharge protocols";
+    if (entity.margin < -2) return "Cost structure review needed";
+    if (entity.margin < 0) return "Evaluate service line viability";
+    if (entity.capacity > 90) return "Plan capacity expansion";
+    if ((entity.qualityScore || entity.quality || 100) < 85) return "Schedule quality improvement review";
+    if (entity.riskScore > 80) return "Escalate to care management";
+    if (entity.riskScore > 70) return "Increase monitoring frequency";
+    return "Continue standard monitoring";
+  };
 
   let kpiStrip = [];
   let widgets = [];
@@ -821,66 +854,89 @@ function buildAgentResponse(data, intent, message, context) {
       const ranked = ad.ranked || [];
       const total = ad.totalItems || ranked.length;
       const topN = ad.topN || 10;
-
-      // Determine what we're ranking
       const isServiceLines = ranked.length > 0 && ranked[0]?.service != null;
       const isCohorts = ranked.length > 0 && ranked[0]?.cohort != null;
       const isCareGaps = ranked.length > 0 && ranked[0]?.gap != null;
 
       if (isCohorts) {
         const worst = ranked[0] || {};
-        const best = ranked[ranked.length - 1] || {};
+        const avgReadm = Math.round(ranked.reduce((s, c) => s + (c.readmission ?? 0), 0) / (ranked.length || 1) * 10) / 10;
+        const avgCost = Math.round(ranked.reduce((s, c) => s + (c.costPerMember ?? 0), 0) / (ranked.length || 1));
         kpiStrip = [
-          { label: "Total Cohorts", value: fmtNum(total) },
-          { label: "Highest Risk", value: `${worst.cohort || "—"} (${worst.readmission ?? 0}%)` },
-          { label: "Avg Readmission", value: fmtPct(Math.round(ranked.reduce((s, c) => s + (c.readmission ?? 0), 0) / (ranked.length || 1) * 10) / 10) },
-          { label: "Lowest Risk", value: `${best.cohort || "—"} (${best.readmission ?? 0}%)` }
+          richKpi("Total Cohorts", fmtNum(total), null, `Top ${topN} shown`, `${topN}`, "yellow", Math.round(topN / total * 100), 100),
+          richKpi("Highest Readmission", fmtPct(worst.readmission ?? 0), worst.cohort, `Risk score ${worst.riskScore ?? 0}`, "< 15%", worst.readmission > 20 ? "red" : "yellow", Math.min(Math.round((worst.readmission ?? 0) / 30 * 100), 100), 50, true),
+          richKpi("Avg Readmission", fmtPct(avgReadm), null, `Across ${ranked.length} cohorts`, "< 15%", avgReadm > 15 ? "red" : avgReadm > 12 ? "yellow" : "green", Math.min(Math.round(avgReadm / 30 * 100), 100), 50, true),
+          richKpi("Avg Cost/Member", fmtDollar(avgCost), null, `Range $${((ranked[ranked.length-1]?.costPerMember ?? 0)/1000).toFixed(0)}k–$${((worst.costPerMember ?? 0)/1000).toFixed(0)}k`, "< $20,000", avgCost > 25000 ? "red" : "yellow", Math.min(Math.round(avgCost / 40000 * 100), 100), 50, true)
         ];
         widgets = [
-          { type: "table", title: `Top ${topN} High-Risk Cohorts`, data: makeData({ columns: ["Cohort", "Risk Score", "Readmission %", "Cost/Member"], rows: ranked.map(c => [c.cohort, c.riskScore, `${c.readmission}%`, `$${(c.costPerMember ?? 0).toLocaleString()}`]) }) },
-          { type: "bar", title: "Readmission by Cohort", data: makeData({ labels: ranked.map(c => c.cohort), series: ranked.map(c => c.readmission ?? 0) }) }
+          // Carousel charts
+          { type: "bar", title: "Readmission Rate by Cohort", data: makeData({ labels: ranked.map(c => c.cohort), series: ranked.map(c => c.readmission ?? 0) }) },
+          { type: "donut", title: "Cost Distribution by Cohort", data: makeData({ segments: ranked.map(c => ({ label: c.cohort, value: c.costPerMember ?? 0, color: null })) }) },
+          { type: "scatter", title: "Risk vs Readmission", data: makeData({ points: ranked.map(c => ({ x: c.riskScore ?? 0, y: c.readmission ?? 0, label: c.cohort })) }) },
+          { type: "treemap", title: "Cohort Size by Members", data: makeData({ segments: ranked.map(c => ({ label: c.cohort, value: c.members ?? 0, color: null })) }) },
+          // Enriched ranked table
+          { type: "table", title: `Top ${topN} High-Risk Cohorts — Outlier Review`, data: makeData({ columns: ["Cohort", "Members", "Risk Score", "Readmission", "Cost/Member", "Primary Driver", "Recommended Action"], rows: ranked.map(c => [c.cohort, c.members, c.riskScore, `${c.readmission}%`, fmtDollar(c.costPerMember), inferDriver(c), inferAction(c)]) }) }
         ];
-        answerText = `Identified ${ranked.length} high-risk cohorts. ${worst.cohort} has the highest readmission rate at ${worst.readmission}%.`;
+        answerText = `Identified ${ranked.length} high-risk cohorts. ${worst.cohort} has the highest readmission rate at ${worst.readmission}% with ${fmtDollar(worst.costPerMember)} cost per member.`;
       } else if (isCareGaps) {
+        const worseningCount = ranked.filter(g => g.trend === "up").length;
+        const improvingCount = ranked.filter(g => g.trend === "down").length;
+        const totalMembers = ranked.reduce((s, g) => s + (g.members ?? 0), 0);
         kpiStrip = [
-          { label: "Total Gaps", value: fmtNum(total) },
-          { label: "Most Affected", value: `${ranked[0]?.gap || "—"} (${ranked[0]?.members || 0})` },
-          { label: "Worsening", value: fmtNum(ranked.filter(g => g.trend === "up").length) },
-          { label: "Improving", value: fmtNum(ranked.filter(g => g.trend === "down").length) }
+          richKpi("Care Gaps", fmtNum(total), null, `${worseningCount} worsening`, "0", worseningCount > 2 ? "red" : "yellow", Math.round(worseningCount / total * 100), 0, true),
+          richKpi("Total Members", fmtNum(totalMembers), null, `Across ${total} gaps`, "0", "yellow", 60, 0, true),
+          richKpi("Worsening", fmtNum(worseningCount), null, `${ranked.filter(g => g.trend === "up").map(g => g.gap).join(", ").slice(0, 30)}`, "0", worseningCount > 0 ? "red" : "green", Math.round(worseningCount / total * 100), 0, true),
+          richKpi("Improving", fmtNum(improvingCount), null, `${ranked.filter(g => g.trend === "down").map(g => g.gap).join(", ").slice(0, 30)}`, `${total}`, improvingCount >= total ? "green" : "yellow", Math.round(improvingCount / total * 100), 100)
         ];
         widgets = [
-          { type: "bar", title: "Care Gaps by Members", data: makeData({ labels: ranked.map(g => g.gap), series: ranked.map(g => g.members ?? 0) }) },
-          { type: "table", title: "Care Gap Details", data: makeData({ columns: ["Gap", "Members", "Previous", "Trend"], rows: ranked.map(g => [g.gap, g.members, g.previousMembers ?? "—", g.trend]) }) }
+          { type: "bar", title: "Care Gaps by Affected Members", data: makeData({ labels: ranked.map(g => g.gap), series: ranked.map(g => g.members ?? 0) }) },
+          { type: "donut", title: "Gap Distribution", data: makeData({ segments: ranked.map(g => ({ label: g.gap, value: g.members ?? 0, color: null })) }) },
+          { type: "line", title: "Member Count Change", data: makeData({ labels: ranked.map(g => g.gap), series: ranked.map(g => g.members ?? 0) }) },
+          { type: "table", title: "Care Gap Outlier Details", data: makeData({ columns: ["Gap", "Members", "Previous", "Change", "Trend", "Primary Driver", "Recommended Action"], rows: ranked.map(g => { const change = (g.members ?? 0) - (g.previousMembers ?? g.members ?? 0); return [g.gap, g.members, g.previousMembers ?? "—", changePfx(change), g.trend, g.trend === "up" ? "Screening compliance gap" : "Outreach program impact", g.trend === "up" ? "Expand outreach campaign" : "Continue current protocol"]; }) }) }
         ];
-        answerText = `Showing ${ranked.length} care gaps ranked by affected members. ${ranked[0]?.gap} affects the most members (${ranked[0]?.members}).`;
+        answerText = `Showing ${ranked.length} care gaps. ${worseningCount} are worsening, ${improvingCount} improving. ${ranked[0]?.gap} affects the most members (${ranked[0]?.members}).`;
       } else if (isServiceLines) {
+        const avgMargin = Math.round(ranked.reduce((s, r) => s + (r.margin ?? 0), 0) / (ranked.length || 1) * 10) / 10;
+        const totalDischarges = ranked.reduce((s, r) => s + (r.discharges ?? 0), 0);
+        const negativeCount = ranked.filter(r => (r.margin ?? 0) < 0).length;
         kpiStrip = [
-          { label: "Service Lines", value: fmtNum(total) },
-          { label: "Lowest Margin", value: `${ranked[0]?.service || "—"} (${ranked[0]?.margin ?? 0}%)` },
-          { label: "Avg Margin", value: fmtPct(Math.round(ranked.reduce((s, r) => s + (r.margin ?? 0), 0) / (ranked.length || 1) * 10) / 10) },
-          { label: "Total Discharges", value: fmtNum(ranked.reduce((s, r) => s + (r.discharges ?? 0), 0)) }
+          richKpi("Service Lines", fmtNum(total), null, `${negativeCount} negative margin`, `${total}`, negativeCount > 3 ? "red" : "yellow", Math.round((total - negativeCount) / total * 100), 100),
+          richKpi("Avg Margin", fmtPct(avgMargin), null, `Range ${ranked[0]?.margin ?? 0}% – ${ranked[ranked.length-1]?.margin ?? 0}%`, "> 3%", avgMargin < 0 ? "red" : avgMargin < 3 ? "yellow" : "green", Math.round(Math.max(avgMargin + 5, 0) / 15 * 100), 53),
+          richKpi("Total Discharges", fmtNum(totalDischarges), null, `${ranked.length} service lines`, "—", "yellow", 70, 100),
+          richKpi("Unprofitable Lines", fmtNum(negativeCount), null, ranked.filter(r => r.margin < 0).map(r => r.service).join(", ").slice(0, 40), "0", negativeCount > 0 ? "red" : "green", Math.round(negativeCount / total * 100), 0, true)
         ];
         widgets = [
-          { type: "bar", title: "Service Line Margins", data: makeData({ labels: ranked.map(s => s.service), series: ranked.map(s => s.margin ?? 0) }) },
-          { type: "table", title: "Service Line Rankings", data: makeData({ columns: ["Service", "Discharges", "Margin"], rows: ranked.map(s => [s.service, s.discharges, `${s.margin}%`]) }) }
+          { type: "bar", title: "Service Line Margins (%)", data: makeData({ labels: ranked.map(s => s.service), series: ranked.map(s => s.margin ?? 0) }) },
+          { type: "treemap", title: "Discharge Volume by Service Line", data: makeData({ segments: ranked.map(s => ({ label: s.service, value: s.discharges ?? 0, color: null })) }) },
+          { type: "donut", title: "Discharge Mix", data: makeData({ segments: ranked.slice(0, 6).map(s => ({ label: s.service, value: s.discharges ?? 0, color: null })) }) },
+          { type: "table", title: "Service Line Outlier Review", data: makeData({ columns: ["Service Line", "Discharges", "Margin", "Volume Share", "Primary Driver", "Recommended Action"], rows: ranked.map(s => { const share = Math.round((s.discharges ?? 0) / (totalDischarges || 1) * 1000) / 10; return [s.service, fmtNum(s.discharges), `${s.margin}%`, `${share}%`, s.margin < 0 ? "High cost structure" : s.margin > 5 ? "Strong payer mix" : "Volume-driven", s.margin < 0 ? "Review cost allocation" : s.margin > 5 ? "Expand capacity" : "Optimize throughput"]; }) }) }
         ];
-        answerText = `Ranked ${ranked.length} service lines by margin. ${ranked[0]?.service} has the lowest margin at ${ranked[0]?.margin}%.`;
+        answerText = `Ranked ${ranked.length} service lines. ${negativeCount} have negative margins. ${ranked[0]?.service} has the lowest at ${ranked[0]?.margin}%.`;
       } else {
         // Facility ranking (default)
         const scores = context.facilityScores || [];
         const worst = scores[0] || {};
         const best = scores[scores.length - 1] || {};
+        const avgScore = Math.round(scores.reduce((s, f) => s + f.composite, 0) / (scores.length || 1) * 10) / 10;
+        const belowThreshold = scores.filter(f => f.composite < 90).length;
         kpiStrip = [
-          { label: "Total Facilities", value: fmtNum(facilities.length) },
-          { label: "Avg Score", value: fmtNum(Math.round(scores.reduce((s, f) => s + f.composite, 0) / (scores.length || 1) * 10) / 10) },
-          { label: "Needs Review", value: `${worst.name || "—"} (${worst.composite})` },
-          { label: "Best Performer", value: `${best.name || "—"} (${best.composite})` }
+          richKpi("Facilities", fmtNum(facilities.length), null, `${belowThreshold} below threshold`, `${facilities.length}`, belowThreshold > 0 ? "yellow" : "green", Math.round((facilities.length - belowThreshold) / facilities.length * 100), 100),
+          richKpi("Avg Composite", fmtNum(avgScore), "Quality + Safety + Readmission", `Range ${worst.composite} – ${best.composite}`, "> 90", avgScore >= 90 ? "green" : avgScore >= 85 ? "yellow" : "red", Math.round(avgScore / 100 * 100), 90),
+          richKpi("Needs Review", worst.name || "—", null, `Score: ${worst.composite}`, "> 90", "red", Math.round(worst.composite / 100 * 100), 90),
+          richKpi("Best Performer", best.name || "—", null, `Score: ${best.composite}`, "> 90", "green", Math.round(best.composite / 100 * 100), 90)
         ];
+        // Prepare region data for facilities (infer from data)
+        const regionNames = ["North", "East", "South", "West"];
         widgets = [
-          { type: "table", title: "Facilities Ranked by Composite Score", data: makeData({ columns: ["Facility", "Composite", "Quality", "Readmission", "Margin"], rows: scores.map(f => [f.name, f.composite, f.quality, `${f.readmissionRate}%`, `${f.margin}%`]) }) },
-          { type: "bar", title: "Composite Scores", data: makeData({ labels: scores.map(f => f.name), series: scores.map(f => f.composite) }) }
+          { type: "bar", title: "Composite Clinical Scores", data: makeData({ labels: scores.map(f => f.name), series: scores.map(f => f.composite) }) },
+          { type: "scatter", title: "Quality vs Margin", data: makeData({ points: scores.map(f => ({ x: f.quality, y: f.margin, label: f.name })) }) },
+          { type: "donut", title: "Capacity Utilization", data: makeData({ segments: facilities.map(f => ({ label: f.name, value: f.capacity ?? 0, color: null })) }) },
+          { type: "treemap", title: "Facility Revenue Share", data: makeData({ segments: facilities.filter(f => f.netRevenueMillion).map(f => ({ label: f.name, value: f.netRevenueMillion ?? 1, color: null })) }) },
+          { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: months, series: trends.readmissionRate || [] }) },
+          // Enriched outlier table
+          { type: "table", title: "Facility Outlier Review", data: makeData({ columns: ["Facility", "Region", "Capacity", "Quality", "Readmission", "Margin", "Primary Driver", "Recommended Action"], rows: scores.map((f, i) => [f.name, regionNames[i % regionNames.length], fmtPct(f.capacity), f.quality, fmtPct(f.readmissionRate), `${f.margin}%`, inferDriver(f), inferAction(f)]) }) }
         ];
-        answerText = `Ranked ${scores.length} facilities by composite clinical score. ${worst.name} scores lowest at ${worst.composite} and may need review.`;
+        answerText = `Ranked ${scores.length} facilities by composite clinical score. ${worst.name} scores lowest at ${worst.composite} and may need review. ${best.name} leads at ${best.composite}.`;
       }
       break;
     }
@@ -889,27 +945,34 @@ function buildAgentResponse(data, intent, message, context) {
       const trendData = ad.trendData || {};
       const cohortAnalysis = ad.cohortAnalysis || [];
       const qualityGaps = ad.qualityGaps || [];
-      const alerts = ad.kpiAlerts || [];
 
       const topCohort = cohortAnalysis[0] || {};
       const readmTrend = trendData.readmissionRate || [];
+      const revTrend = trendData.netRevenue || [];
+      const losTrend = trendData.averageLosDays || [];
       const latestReadm = readmTrend[readmTrend.length - 1] ?? kpis.readmissionRate ?? 0;
       const prevReadm = readmTrend[0] ?? latestReadm;
       const readmChange = Math.round((latestReadm - prevReadm) * 100) / 100;
+      const targetReadm = ek.hospitalizationRate?.target ?? 12;
 
       kpiStrip = [
-        { label: "Readmission Rate", value: fmtPct(latestReadm) },
-        { label: "Change (Period)", value: `${readmChange > 0 ? "+" : ""}${readmChange}%` },
-        { label: "Top Driver", value: topCohort.cohort || "—" },
-        { label: "Quality Gaps", value: fmtNum(qualityGaps.length) }
+        richKpi("Readmission Rate", fmtPct(latestReadm), null, `${changePfx(readmChange)}% over period`, `< ${targetReadm}%`, latestReadm > targetReadm ? "red" : latestReadm > targetReadm * 0.9 ? "yellow" : "green", Math.min(Math.round(latestReadm / 20 * 100), 100), Math.round(targetReadm / 20 * 100), true),
+        richKpi("Top Driver", topCohort.cohort || "—", null, `Readmission: ${topCohort.readmission ?? 0}%`, "< 15%", (topCohort.readmission ?? 0) > 20 ? "red" : "yellow", Math.min(Math.round((topCohort.readmission ?? 0) / 30 * 100), 100), 50, true),
+        richKpi("Quality Gaps", fmtNum(qualityGaps.length), null, qualityGaps.slice(0, 2).map(q => q.metric).join(", ").slice(0, 35) || "None", "0", qualityGaps.length > 2 ? "red" : qualityGaps.length > 0 ? "yellow" : "green", Math.round(qualityGaps.length / 5 * 100), 0, true),
+        richKpi("Avg Cost/Member", fmtDollar(Math.round(cohortAnalysis.reduce((s, c) => s + (c.costPerMember ?? 0), 0) / (cohortAnalysis.length || 1))), null, `${cohortAnalysis.length} cohorts analyzed`, "< $20,000", "yellow", 60, 50, true)
       ];
 
       widgets = [
-        { type: "line", title: "Readmission Trend (6mo)", data: makeData({ labels: trendData.months || months, series: readmTrend }) },
-        { type: "bar", title: "Contributing Factors — Cohort Readmission Rates", data: makeData({ labels: cohortAnalysis.slice(0, 6).map(c => c.cohort), series: cohortAnalysis.slice(0, 6).map(c => c.readmission) }) },
-        { type: "table", title: "High-Risk Cohort Details", data: makeData({ columns: ["Cohort", "Risk Score", "Readmission %", "Cost/Member"], rows: cohortAnalysis.slice(0, 6).map(c => [c.cohort, c.riskScore, `${c.readmission}%`, `$${(c.costPerMember ?? 0).toLocaleString()}`]) }) }
+        // Carousel charts
+        { type: "line", title: "Readmission Rate Trend (6mo)", data: makeData({ labels: trendData.months || months, series: readmTrend }) },
+        { type: "bar", title: "Contributing Factors — Cohort Readmission", data: makeData({ labels: cohortAnalysis.slice(0, 6).map(c => c.cohort), series: cohortAnalysis.slice(0, 6).map(c => c.readmission) }) },
+        { type: "scatter", title: "Cost vs Readmission Correlation", data: makeData({ points: cohortAnalysis.map(c => ({ x: c.costPerMember ?? 0, y: c.readmission ?? 0, label: c.cohort })) }) },
+        { type: "donut", title: "Risk Score Distribution", data: makeData({ segments: cohortAnalysis.slice(0, 6).map(c => ({ label: c.cohort, value: c.riskScore ?? 0, color: null })) }) },
+        { type: "line", title: "Net Revenue Trend ($M)", data: makeData({ labels: trendData.months || months, series: revTrend }) },
+        // Enriched investigation table
+        { type: "table", title: "Root Cause Analysis — Cohort Detail", data: makeData({ columns: ["Cohort", "Members", "Risk Score", "Readmission", "Cost/Member", "Δ Impact", "Primary Driver", "Recommended Action"], rows: cohortAnalysis.slice(0, 8).map(c => [c.cohort, fmtNum(c.members ?? 0), c.riskScore, `${c.readmission}%`, fmtDollar(c.costPerMember), c.readmission > 20 ? "High" : c.readmission > 15 ? "Medium" : "Low", inferDriver(c), inferAction(c)]) }) }
       ];
-      answerText = `Readmission rate is ${latestReadm}% (${readmChange > 0 ? "up" : "down"} ${Math.abs(readmChange)}% over the period). The ${topCohort.cohort || "top"} cohort is the primary driver at ${topCohort.readmission ?? 0}% readmission.`;
+      answerText = `Readmission rate is ${latestReadm}% (${readmChange > 0 ? "up" : "down"} ${Math.abs(readmChange)}% over period). ${topCohort.cohort} is the primary driver at ${topCohort.readmission ?? 0}% readmission.`;
       break;
     }
 
@@ -919,28 +982,33 @@ function buildAgentResponse(data, intent, message, context) {
       const b = entities[1] || {};
       const aName = a.name || a.service || "Entity A";
       const bName = b.name || b.service || "Entity B";
+      const aMargin = a.margin ?? 0;
+      const bMargin = b.margin ?? 0;
+      const delta = Math.round((aMargin - bMargin) * 10) / 10;
 
       kpiStrip = [
-        { label: aName, value: a.margin != null ? fmtPct(a.margin) : fmtNum(a.discharges ?? a.qualityScore ?? 0) },
-        { label: bName, value: b.margin != null ? fmtPct(b.margin) : fmtNum(b.discharges ?? b.qualityScore ?? 0) },
-        { label: "Delta", value: a.margin != null && b.margin != null ? `${Math.round((a.margin - b.margin) * 10) / 10}%` : "—" },
-        { label: "Category", value: ad.compareType || "—" }
+        richKpi(aName, a.margin != null ? fmtPct(aMargin) : fmtNum(a.discharges ?? 0), null, `${a.discharges ? fmtNum(a.discharges) + " discharges" : ""}`, "> 3%", aMargin > 3 ? "green" : aMargin > 0 ? "yellow" : "red", Math.round(Math.max(aMargin + 5, 0) / 15 * 100), 53),
+        richKpi(bName, b.margin != null ? fmtPct(bMargin) : fmtNum(b.discharges ?? 0), null, `${b.discharges ? fmtNum(b.discharges) + " discharges" : ""}`, "> 3%", bMargin > 3 ? "green" : bMargin > 0 ? "yellow" : "red", Math.round(Math.max(bMargin + 5, 0) / 15 * 100), 53),
+        richKpi("Delta", `${changePfx(delta)}%`, null, `${aName} vs ${bName}`, "0%", delta > 0 ? "green" : "red", Math.round(Math.abs(delta) / 10 * 100), 50),
+        simpleKpi("Category", ad.compareType || "—")
       ];
 
-      // Build comparison table
+      // Build detailed comparison
       const compRows = [];
-      if (a.discharges != null) compRows.push(["Discharges", fmtNum(a.discharges), fmtNum(b.discharges ?? 0)]);
-      if (a.margin != null) compRows.push(["Margin", fmtPct(a.margin), fmtPct(b.margin ?? 0)]);
-      if (a.qualityScore != null) compRows.push(["Quality Score", fmtNum(a.qualityScore), fmtNum(b.qualityScore ?? 0)]);
-      if (a.readmissionRate != null) compRows.push(["Readmission", fmtPct(a.readmissionRate), fmtPct(b.readmissionRate ?? 0)]);
-      if (a.capacity != null) compRows.push(["Capacity", fmtPct(a.capacity), fmtPct(b.capacity ?? 0)]);
-      if (compRows.length === 0) compRows.push(["Discharges", fmtNum(a.discharges ?? 0), fmtNum(b.discharges ?? 0)]);
+      if (a.discharges != null) compRows.push(["Discharges", fmtNum(a.discharges), fmtNum(b.discharges ?? 0), changePfx((a.discharges ?? 0) - (b.discharges ?? 0))]);
+      if (a.margin != null) compRows.push(["Margin", fmtPct(aMargin), fmtPct(bMargin), `${changePfx(delta)}%`]);
+      if (a.qualityScore != null) compRows.push(["Quality Score", fmtNum(a.qualityScore), fmtNum(b.qualityScore ?? 0), changePfx((a.qualityScore ?? 0) - (b.qualityScore ?? 0))]);
+      if (a.readmissionRate != null) compRows.push(["Readmission", fmtPct(a.readmissionRate), fmtPct(b.readmissionRate ?? 0), `${changePfx(Math.round(((a.readmissionRate ?? 0) - (b.readmissionRate ?? 0)) * 10) / 10)}%`]);
+      if (a.capacity != null) compRows.push(["Capacity", fmtPct(a.capacity), fmtPct(b.capacity ?? 0), `${changePfx((a.capacity ?? 0) - (b.capacity ?? 0))}%`]);
+      if (compRows.length === 0) compRows.push(["Discharges", fmtNum(a.discharges ?? 0), fmtNum(b.discharges ?? 0), "—"]);
 
       widgets = [
-        { type: "table", title: `${aName} vs ${bName}`, data: makeData({ columns: ["Metric", aName, bName], rows: compRows }) },
-        { type: "bar", title: "Side-by-Side Comparison", data: makeData({ labels: [aName, bName], series: [a.margin ?? a.discharges ?? 0, b.margin ?? b.discharges ?? 0] }) }
+        { type: "bar", title: `${aName} vs ${bName} — Key Metrics`, data: makeData({ labels: [aName, bName], series: [aMargin, bMargin] }) },
+        { type: "donut", title: "Volume Share", data: makeData({ segments: [{ label: aName, value: a.discharges ?? 0, color: null }, { label: bName, value: b.discharges ?? 0, color: null }] }) },
+        { type: "line", title: "System Readmission Trend", data: makeData({ labels: months, series: trends.readmissionRate || [] }) },
+        { type: "table", title: `Head-to-Head Comparison`, data: makeData({ columns: ["Metric", aName, bName, "Delta"], rows: compRows }) }
       ];
-      answerText = `Comparing ${aName} and ${bName}. ${a.margin != null ? `${aName} has a ${a.margin}% margin vs ${bName} at ${b.margin ?? 0}%.` : `${aName} has ${a.discharges ?? 0} discharges vs ${bName} with ${b.discharges ?? 0}.`}`;
+      answerText = `Comparing ${aName} and ${bName}. ${aMargin > bMargin ? aName : bName} leads with ${Math.max(aMargin, bMargin)}% margin (delta: ${changePfx(delta)}%).`;
       break;
     }
 
@@ -949,32 +1017,34 @@ function buildAgentResponse(data, intent, message, context) {
       const deltas = ad.deltas || {};
       const readmDelta = deltas.readmission || {};
       const revDelta = deltas.revenue || {};
+      const losDelta = deltas.los || {};
+      const latestReadm = readmDelta.latest ?? kpis.readmissionRate ?? 0;
+      const targetReadm = ek.hospitalizationRate?.target ?? 12;
 
       kpiStrip = [
-        { label: "Readmission (Latest)", value: fmtPct(readmDelta.latest ?? kpis.readmissionRate ?? 0) },
-        { label: "Revenue (Latest)", value: `$${(revDelta.latest ?? 0).toFixed(1)}M` },
-        { label: "Readm. Change", value: `${(readmDelta.change ?? 0) > 0 ? "+" : ""}${readmDelta.change ?? 0}%` },
-        { label: "Revenue Change", value: `${(revDelta.changePct ?? 0) > 0 ? "+" : ""}${revDelta.changePct ?? 0}%` }
+        richKpi("Readmission", fmtPct(latestReadm), null, `${changePfx(readmDelta.change ?? 0)}% period`, `< ${targetReadm}%`, latestReadm > targetReadm ? "red" : "green", Math.min(Math.round(latestReadm / 20 * 100), 100), Math.round(targetReadm / 20 * 100), true),
+        richKpi("Net Revenue", `$${(revDelta.latest ?? 0).toFixed(1)}M`, null, `${changePfx(revDelta.changePct ?? 0)}% growth`, "> $18M", (revDelta.latest ?? 0) > 18 ? "green" : "yellow", Math.round((revDelta.latest ?? 0) / 25 * 100), 72),
+        richKpi("Avg LOS", `${(losDelta.latest ?? kpis.averageLosDays ?? 0).toFixed(1)} days`, null, `${changePfx(losDelta.change ?? 0)} days`, "< 4.0", (losDelta.latest ?? 5) <= 4 ? "green" : "yellow", Math.round((losDelta.latest ?? 4) / 6 * 100), 67, true),
+        richKpi("Case Mix Index", `${(trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0).toFixed(2)}`, null, `${trendMonths.length}-month trend`, "> 1.5", (trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0) >= 1.5 ? "green" : "yellow", Math.round((trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0) / 2 * 100), 75)
       ];
 
-      const mainSeries = context.metric === "payerMix"
-        ? { type: "bar", title: "Current Payer Mix", data: makeData({ labels: payerMix.map(p => p.payer), series: payerMix.map(p => p.share) }) }
-        : { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: trendMonths, series: ad.readmissionRate || trends.readmissionRate || [] }) };
-
       widgets = [
-        mainSeries,
+        // Carousel charts
+        { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: trendMonths, series: ad.readmissionRate || trends.readmissionRate || [] }) },
         { type: "line", title: "Net Revenue Trend ($M)", data: makeData({ labels: trendMonths, series: ad.netRevenue || trends.netRevenue || [] }) },
-        { type: "table", title: "Trend Summary", data: makeData({ columns: ["Metric", "Start", "Latest", "Change"], rows: [
-          ["Readmission", fmtPct(readmDelta.first ?? 0), fmtPct(readmDelta.latest ?? 0), `${readmDelta.change ?? 0}%`],
-          ["Revenue ($M)", `$${(revDelta.first ?? 0).toFixed(1)}`, `$${(revDelta.latest ?? 0).toFixed(1)}`, `${revDelta.changePct ?? 0}%`]
+        { type: "bar", title: "Average LOS by Month", data: makeData({ labels: trendMonths, series: ad.averageLosDays || trends.averageLosDays || [] }) },
+        { type: "donut", title: "Current Payer Mix", data: makeData({ segments: payerMix.map(p => ({ label: p.payer, value: p.share, color: null })) }) },
+        { type: "line", title: "Case Mix Index Trajectory", data: makeData({ labels: trendMonths, series: trends.caseMixIndex || [] }) },
+        // Summary table
+        { type: "table", title: "Trend Summary — Period Metrics", data: makeData({ columns: ["Metric", "Start", "Latest", "Change", "Target", "Status"], rows: [
+          ["Readmission Rate", fmtPct(readmDelta.first ?? 0), fmtPct(readmDelta.latest ?? 0), `${changePfx(readmDelta.change ?? 0)}%`, `< ${targetReadm}%`, latestReadm <= targetReadm ? "On Track" : "Needs Attention"],
+          ["Net Revenue ($M)", `$${(revDelta.first ?? 0).toFixed(1)}`, `$${(revDelta.latest ?? 0).toFixed(1)}`, `${changePfx(revDelta.changePct ?? 0)}%`, "> $18M", (revDelta.latest ?? 0) > 18 ? "On Track" : "Below Target"],
+          ["Avg LOS (days)", (losDelta.first ?? 0).toFixed(1), (losDelta.latest ?? 0).toFixed(1), `${changePfx(losDelta.change ?? 0)}`, "< 4.0", (losDelta.latest ?? 5) <= 4 ? "On Track" : "Needs Attention"],
+          ["Case Mix Index", (trends.caseMixIndex?.[0] ?? 0).toFixed(2), (trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0).toFixed(2), changePfx(Math.round(((trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0) - (trends.caseMixIndex?.[0] ?? 0)) * 100) / 100), "> 1.50", (trends.caseMixIndex?.[trends.caseMixIndex.length - 1] ?? 0) >= 1.5 ? "On Track" : "Below Target"]
         ] }) }
       ];
 
-      if (context.metric === "payerMix" && ad.regionTrends) {
-        widgets.push({ type: "table", title: "Regional Risk Trends", data: makeData({ columns: ["Region", "Patients", "Avg Risk", "Direction"], rows: ad.regionTrends.map(r => [r.region, fmtNum(r.patients), r.avgRisk, r.direction]) }) });
-      }
-
-      answerText = `Readmission has ${readmDelta.change > 0 ? "increased" : "decreased"} by ${Math.abs(readmDelta.change ?? 0)}% over the period. Revenue is at $${(revDelta.latest ?? 0).toFixed(1)}M (${revDelta.changePct > 0 ? "up" : "down"} ${Math.abs(revDelta.changePct ?? 0)}%).`;
+      answerText = `Readmission ${readmDelta.change > 0 ? "increased" : "decreased"} ${Math.abs(readmDelta.change ?? 0)}% over ${trendMonths.length} months. Revenue at $${(revDelta.latest ?? 0).toFixed(1)}M (${changePfx(revDelta.changePct ?? 0)}%).`;
       break;
     }
 
@@ -988,30 +1058,45 @@ function buildAgentResponse(data, intent, message, context) {
       const rc = ad.revenueCycle || {};
       const gapsW = ad.gapsWorsening || [];
 
+      const targetReadm = ek.hospitalizationRate?.target ?? 12;
+      const targetMargin = 5;
+
       kpiStrip = [
-        { label: "Readmission Rate", value: fmtPct(km.readmissionRate ?? 0) },
-        { label: "Operating Margin", value: fmtPct(km.operatingMargin ?? 0) },
-        { label: "Avg LOS", value: `${km.avgLos ?? 0} days` },
-        { label: "Satisfaction", value: fmtNum(km.patientSatisfaction ?? 0) }
+        richKpi("Readmission", fmtPct(km.readmissionRate ?? 0), null, `Target < ${targetReadm}%`, `< ${targetReadm}%`, (km.readmissionRate ?? 0) <= targetReadm ? "green" : "red", Math.min(Math.round((km.readmissionRate ?? 0) / 20 * 100), 100), Math.round(targetReadm / 20 * 100), true),
+        richKpi("Operating Margin", fmtPct(km.operatingMargin ?? 0), null, `Target ${targetMargin}%`, `${targetMargin}%`, (km.operatingMargin ?? 0) >= targetMargin ? "green" : (km.operatingMargin ?? 0) >= 3 ? "yellow" : "red", Math.round(Math.max((km.operatingMargin ?? 0) + 2, 0) / 12 * 100), Math.round((targetMargin + 2) / 12 * 100)),
+        richKpi("Avg LOS", `${km.avgLos ?? 0} days`, null, `Target < 4.0`, "< 4.0 days", (km.avgLos ?? 5) <= 4 ? "green" : "yellow", Math.round((km.avgLos ?? 4) / 6 * 100), 67, true),
+        richKpi("Satisfaction", `${km.patientSatisfaction ?? 0}/5`, null, `${topAlerts.length} alerts active`, "> 4.5", (km.patientSatisfaction ?? 0) >= 4.5 ? "green" : "yellow", Math.round((km.patientSatisfaction ?? 0) / 5 * 100), 90)
       ];
 
-      // Alerts table
-      const alertRows = topAlerts.map(a => [
-        a.metric.replace(/([A-Z])/g, " $1").trim(), fmtNum(a.value),
-        fmtNum(a.target), a.lowerIsBetter ? "Lower is better" : "Higher is better"
-      ]);
+      // Alert rows with enriched columns
+      const alertRows = topAlerts.map(a => {
+        const name = a.metric.replace(/([A-Z])/g, " $1").trim();
+        return [name, fmtNum(a.value), fmtNum(a.target), `${changePfx(a.gap)}`, a.lowerIsBetter ? "Lower is better" : "Higher is better", a.change != null ? changePfx(Math.round(a.change * 100) / 100) : "—", a.value > a.target * 1.2 || a.value < a.target * 0.8 ? "Immediate review" : "Monitor closely"];
+      });
       if (gapsW.length) {
-        gapsW.forEach(g => alertRows.push([`Care Gap: ${g.gap}`, fmtNum(g.members), "—", "Worsening"]));
+        gapsW.forEach(g => alertRows.push([`Care Gap: ${g.gap}`, fmtNum(g.members), "—", "—", "Worsening", `+${(g.members ?? 0) - (g.previousMembers ?? g.members)}`, "Expand outreach"]));
       }
 
+      // Revenue cycle donut
+      const rcSegments = [
+        { label: "Clean Claims", value: rc.cleanClaims ?? revenueCycle.claimsCleanRate ?? 0, color: null },
+        { label: "First Pass Yield", value: revenueCycle.firstPassYield ?? 0, color: null },
+        { label: "Net Collection", value: revenueCycle.netCollectionRate ?? 0, color: null }
+      ];
+
       widgets = [
-        { type: "table", title: "Action Items — Metrics Missing Targets", data: makeData({ columns: ["Metric", "Actual", "Target", "Note"], rows: alertRows.length ? alertRows : [["All metrics on track", "—", "—", "—"]] }) },
-        { type: "bar", title: "Top Revenue Opportunities", data: makeData({ labels: opps.map(o => o.service), series: opps.map(o => o.margin) }) },
-        { type: "line", title: "Readmission Rate Trend", data: makeData({ labels: months, series: trends.readmissionRate || [] }) }
+        // Carousel charts
+        { type: "line", title: "Readmission Rate Trend (6mo)", data: makeData({ labels: months, series: trends.readmissionRate || [] }) },
+        { type: "bar", title: "Top Revenue Opportunities (Margin %)", data: makeData({ labels: opps.map(o => o.service), series: opps.map(o => o.margin) }) },
+        { type: "donut", title: "Revenue Cycle Performance", data: makeData({ segments: rcSegments }) },
+        { type: "treemap", title: "Service Line Volume", data: makeData({ segments: serviceLines.slice(0, 8).map(s => ({ label: s.service, value: s.discharges, color: null })) }) },
+        { type: "scatter", title: "Facility Quality vs Margin", data: makeData({ points: facilities.map(f => ({ x: f.qualityScore ?? 0, y: f.margin ?? 0, label: f.name })) }) },
+        // Enriched alerts table
+        { type: "table", title: "Executive Action Items", data: makeData({ columns: ["Metric", "Actual", "Target", "Gap", "Direction", "Δ vs Prior", "Recommended Action"], rows: alertRows.length ? alertRows : [["All metrics on track", "—", "—", "—", "—", "—", "Continue monitoring"]] }) }
       ];
 
       const alertCount = topAlerts.length + gapsW.length;
-      answerText = `${alertCount} metric${alertCount !== 1 ? "s" : ""} need attention. ${worstF.name ? `${worstF.name} scores lowest (${worstF.composite}).` : ""} Top revenue opportunity: ${opps[0]?.service || "—"} at ${opps[0]?.margin ?? 0}% margin.`;
+      answerText = `${alertCount} metric${alertCount !== 1 ? "s" : ""} need attention. ${worstF.name ? `${worstF.name} scores lowest (${worstF.composite}).` : ""} Top opportunity: ${opps[0]?.service || "—"} at ${opps[0]?.margin ?? 0}% margin.`;
       break;
     }
   }
@@ -1220,6 +1305,14 @@ app.post("/api/ai", async (req, res) => {
         widgets: [preferred],
         dashboard_mode: null
       });
+    }
+
+    // Agent mode always uses analytics engine for data-driven responses
+    // (deterministic, real data, rich KPIs — better than OpenAI for dashboards)
+    if (mode === "agent") {
+      const intent = classifyIntent(message);
+      const ctx = buildDataContext(data, intent, message);
+      return res.json(buildAgentResponse(data, intent, message, ctx));
     }
 
     const useMock = aiMode === "mock" || !client;

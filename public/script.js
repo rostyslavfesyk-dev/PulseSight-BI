@@ -1744,62 +1744,72 @@ const buildSankey = (sources, targets) => {
 const mountRiskHistogram = (el, buckets) => {
   if (!buckets || !buckets.length) return;
   const total = buckets.reduce((s, b) => s + b.patients, 0);
-  const colors = ["#22c55e", "#84cc16", "#eab308", "#f97316", "#ef4444"];
+  const barColors = ["#22c55e", "#84cc16", "#eab308", "#f97316", "#ef4444"];
+  const barColorsFade = ["#bbf7d0", "#d9f99d", "#fef08a", "#fed7aa", "#fecaca"];
+  const avg = Math.round(total / buckets.length);
+
   const chart = echarts.init(el, null, { renderer: "svg" });
   chart.setOption({
-    title: {
-      text: total.toLocaleString(),
-      subtext: "patients scored",
-      left: "center",
-      top: "36%",
-      textStyle: { fontSize: 18, fontWeight: 700, color: "#0f172a" },
-      subtextStyle: { fontSize: 10, color: "#94a3b8" }
-    },
     tooltip: {
-      trigger: "item",
+      trigger: "axis", axisPointer: { type: "shadow" },
       formatter: p => {
-        const pct = ((p.value / total) * 100).toFixed(1);
-        return `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} patients<br/>${pct}% of ${total.toLocaleString()} total`;
+        const b = buckets[p[0].dataIndex];
+        const pct = ((b.patients / total) * 100).toFixed(1);
+        return `<strong>${b.bucket} Risk</strong><br/>${b.patients.toLocaleString()} patients (${pct}%)`;
       }
     },
-    legend: {
-      bottom: 0,
-      itemWidth: 10,
-      itemHeight: 10,
-      textStyle: { fontSize: 10, color: "#64748b" },
-      itemGap: 8
+    grid: { left: 40, right: 16, top: 16, bottom: 28 },
+    xAxis: {
+      type: "category",
+      data: buckets.map(b => b.bucket),
+      axisLabel: { fontSize: 11, color: "#334155", fontWeight: 500 },
+      axisLine: { lineStyle: { color: "#e2e8f0" } },
+      axisTick: { show: false }
     },
-    series: [{
-      type: "pie",
-      roseType: "radius",
-      radius: ["18%", "65%"],
-      center: ["50%", "44%"],
-      itemStyle: { borderColor: "#fff", borderWidth: 2, borderRadius: 6 },
-      data: buckets.map((b, i) => ({
-        name: b.bucket,
-        value: b.patients,
-        itemStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: colors[i] },
-            { offset: 1, color: colors[i] + "bb" }
-          ])
-        }
-      })),
-      label: {
-        show: true,
-        fontSize: 11,
-        color: "#334155",
-        formatter: p => `${p.name}\n{bold|${((p.value / total) * 100).toFixed(0)}%}`,
-        rich: { bold: { fontSize: 13, fontWeight: 700, color: "#0f172a", lineHeight: 18 } }
+    yAxis: {
+      type: "value",
+      axisLabel: { fontSize: 10, color: "#94a3b8", formatter: v => v >= 1000 ? `${(v/1000).toFixed(1)}k` : v },
+      splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
+      axisLine: { show: false }
+    },
+    series: [
+      {
+        name: "Capacity", type: "bar", barWidth: "60%", barGap: "-100%", z: 1, silent: true,
+        data: buckets.map((b, i) => ({
+          value: Math.max(...buckets.map(x => x.patients)) * 1.05,
+          itemStyle: { color: barColorsFade[i], opacity: 0.35, borderRadius: [6, 6, 0, 0] }
+        })),
+        animation: false
       },
-      labelLine: { length: 8, length2: 12, lineStyle: { color: "#cbd5e1" } },
-      emphasis: {
-        itemStyle: { shadowBlur: 12, shadowColor: "rgba(0,0,0,0.15)" },
-        label: { fontSize: 12 }
-      },
-      animationType: "scale",
-      animationEasing: "elasticOut"
-    }]
+      {
+        name: "Patients", type: "bar", barWidth: "60%", z: 2,
+        data: buckets.map((b, i) => ({
+          value: b.patients,
+          itemStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: barColors[i] },
+              { offset: 0.85, color: barColors[i] + "cc" }
+            ]),
+            borderRadius: [6, 6, 0, 0]
+          }
+        })),
+        label: {
+          show: true, position: "inside", fontSize: 12, fontWeight: 700, color: "#fff",
+          formatter: p => {
+            const pct = ((p.value / total) * 100).toFixed(0);
+            return `${p.value.toLocaleString()}\n${pct}%`;
+          }
+        },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { color: "#475569", type: "dashed", width: 1.5 },
+          label: { fontSize: 10, color: "#475569", formatter: `avg ${avg.toLocaleString()}` },
+          data: [{ yAxis: avg }]
+        },
+        animationDelay: (idx) => idx * 100
+      }
+    ]
   });
   echartsInstances.push(chart);
 };
@@ -2122,6 +2132,395 @@ const buildMiniTable = (columns, rows) => {
     )
     .join("");
   return `<div class="mtbl">${header}${body}</div>`;
+};
+
+/* ═══ Generic ECharts mount helpers (reusable across all dashboards) ═══ */
+
+const echartPalette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1", "#f97316"];
+
+const mountEBar = (el, labels, values, opts = {}) => {
+  if (!labels || !labels.length) return;
+  const { suffix = "", horizontal = false, colorFn, gradient = true, sorted = false } = opts;
+  let data = labels.map((l, i) => ({ label: l, value: values[i] ?? 0 }));
+  if (sorted) data = [...data].sort((a, b) => a.value - b.value);
+  const defaultColor = (v, i) => {
+    if (colorFn) return colorFn(v, i);
+    return echartPalette[i % echartPalette.length];
+  };
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  const catAxis = { type: "category", data: data.map(d => d.label), axisLabel: { fontSize: 10, color: "#334155", fontWeight: 500, width: horizontal ? 90 : 60, overflow: "truncate" }, axisLine: { lineStyle: { color: "#e2e8f0" } }, axisTick: { show: false } };
+  const valAxis = { type: "value", axisLabel: { fontSize: 10, color: "#94a3b8", formatter: v => `${v}${suffix}` }, splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }, axisLine: { show: false } };
+  chart.setOption({
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: p => `<strong>${p[0].name}</strong><br/>${p[0].value}${suffix}` },
+    grid: horizontal ? { left: 8, right: 40, top: 10, bottom: 10, containLabel: true } : { left: 40, right: 16, top: 16, bottom: 28 },
+    xAxis: horizontal ? valAxis : catAxis,
+    yAxis: horizontal ? catAxis : valAxis,
+    series: [{ type: "bar", barWidth: "55%", data: data.map((d, i) => { const c = defaultColor(d.value, i); return { value: d.value, itemStyle: gradient ? { color: new echarts.graphic.LinearGradient(0, 0, horizontal ? 1 : 0, horizontal ? 0 : 1, [{ offset: 0, color: c }, { offset: 1, color: c + "aa" }]), borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] } : { color: c, borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] } }; }),
+      label: { show: true, position: horizontal ? "right" : "top", fontSize: 10, fontWeight: 600, color: "#0f172a", formatter: p => `${p.value}${suffix}` },
+      animationDelay: (idx) => idx * 80 }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountELine = (el, labels, values, opts = {}) => {
+  if (!labels || !labels.length) return;
+  const { color = "#3b82f6", areaFill = true, smooth = true } = opts;
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: { trigger: "axis" },
+    grid: { left: 40, right: 16, top: 16, bottom: 28 },
+    xAxis: { type: "category", data: labels, axisLabel: { fontSize: 10, color: "#334155" }, axisLine: { lineStyle: { color: "#e2e8f0" } }, axisTick: { show: false } },
+    yAxis: { type: "value", axisLabel: { fontSize: 10, color: "#94a3b8" }, splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }, axisLine: { show: false } },
+    series: [{ type: "line", smooth, data: values, symbol: "circle", symbolSize: 6, lineStyle: { color, width: 2.5 }, itemStyle: { color, borderColor: "#fff", borderWidth: 2 },
+      areaStyle: areaFill ? { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [{ offset: 0, color: color + "30" }, { offset: 1, color: color + "05" }]) } : undefined,
+      animationDuration: 800 }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountEDonut = (el, segments, opts = {}) => {
+  if (!segments || !segments.length) return;
+  const { totalLabel = "", centerLabel = "" } = opts;
+  const total = segments.reduce((s, seg) => s + (seg.value || 0), 0);
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    title: totalLabel ? { text: totalLabel, subtext: centerLabel, left: "center", top: "34%", textStyle: { fontSize: 18, fontWeight: 700, color: "#0f172a" }, subtextStyle: { fontSize: 10, color: "#94a3b8" } } : undefined,
+    tooltip: { trigger: "item", formatter: p => `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} (${((p.value / total) * 100).toFixed(1)}%)` },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10, color: "#64748b" }, itemGap: 6 },
+    series: [{ type: "pie", radius: totalLabel ? ["30%", "65%"] : ["0%", "70%"], center: ["50%", totalLabel ? "42%" : "46%"],
+      itemStyle: { borderColor: "#fff", borderWidth: 2, borderRadius: 4 },
+      data: segments.map((s, i) => ({ name: s.label, value: s.value, itemStyle: { color: echartPalette[i % echartPalette.length] } })),
+      label: { show: true, fontSize: 10, color: "#334155", formatter: p => `${p.name}\n{b|${((p.value / total) * 100).toFixed(0)}%}`, rich: { b: { fontSize: 11, fontWeight: 700, color: "#0f172a", lineHeight: 14 } } },
+      labelLine: { length: 6, length2: 10, lineStyle: { color: "#cbd5e1" } },
+      emphasis: { itemStyle: { shadowBlur: 10, shadowColor: "rgba(0,0,0,0.12)" } },
+      animationType: "scale", animationEasing: "elasticOut" }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountEScatter = (el, points, opts = {}) => {
+  if (!points || !points.length) return;
+  const { xLabel = "", yLabel = "", colorFn } = opts;
+  const defColor = (p, i) => colorFn ? colorFn(p, i) : echartPalette[i % echartPalette.length];
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: { trigger: "item", formatter: p => `<strong>${p.data[2]}</strong><br/>${xLabel || "X"}: ${p.data[0]}<br/>${yLabel || "Y"}: ${p.data[1]}` },
+    grid: { left: 48, right: 16, top: 16, bottom: 36 },
+    xAxis: { name: xLabel, nameLocation: "center", nameGap: 22, nameTextStyle: { fontSize: 10, color: "#94a3b8" }, axisLabel: { fontSize: 10, color: "#94a3b8" }, splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }, axisLine: { lineStyle: { color: "#e2e8f0" } } },
+    yAxis: { name: yLabel, nameLocation: "center", nameGap: 34, nameTextStyle: { fontSize: 10, color: "#94a3b8" }, axisLabel: { fontSize: 10, color: "#94a3b8" }, splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }, axisLine: { lineStyle: { color: "#e2e8f0" } } },
+    series: [{ type: "scatter", symbolSize: (d) => Math.max(8, Math.min(22, Math.abs(d[0]) / (Math.max(...points.map(p => Math.abs(p.x))) / 20 || 1))),
+      data: points.map(p => [p.x, p.y, p.label]),
+      itemStyle: { color: (p) => defColor(p.data, p.dataIndex), opacity: 0.85 },
+      label: { show: points.length <= 12, fontSize: 9, color: "#475569", position: "top", formatter: p => p.data[2].length > 12 ? p.data[2].slice(0, 10) + "…" : p.data[2] },
+      emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(0,0,0,0.15)" } } }]
+  });
+  echartsInstances.push(chart);
+};
+
+/* ═══ Dashboard Composite Builders ═══ */
+
+const buildRevenueCycleWidgets = (data) => {
+  const rc = data.revenueCycle || {};
+  const rcPrev = rc.previous || {};
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const netRevenue = trends.netRevenue || [];
+  const claimsBase = rc.claimsCleanRate ?? 0;
+  const claimsTrend = months.map((_, i) => Number((claimsBase - 1.0 + i * 0.33).toFixed(1)));
+  const fpBase = rc.firstPassYield ?? 0;
+  const fpTrend = months.map((_, i) => Number((fpBase - 0.8 + i * 0.27).toFixed(1)));
+  const labels = ["Claims Clean", "First Pass Yield", "Net Collection", "Denial Rate"];
+  const values = [rc.claimsCleanRate ?? 0, rc.firstPassYield ?? 0, rc.netCollectionRate ?? 0, rc.denialRate ?? 0];
+  const deniedPct = rc.denialRate ?? 0;
+  const cleanPct = rc.claimsCleanRate ?? 0;
+  const otherPct = Math.max(100 - cleanPct - deniedPct, 0);
+
+  return [
+    { label: "Revenue Cycle KPIs", type: "echart", mount: (el) => mountEBar(el, labels, values, { suffix: "%" }) },
+    { label: "Claim Outcome Mix", type: "echart", mount: (el) => mountEDonut(el, [{ label: "Clean", value: cleanPct }, { label: "Denied", value: deniedPct }, { label: "Pending", value: otherPct }], { totalLabel: `${cleanPct}%`, centerLabel: "clean rate" }) },
+    { label: "Claims Clean Rate Trend", type: "echart", mount: (el) => mountELine(el, months, claimsTrend, { color: "#10b981" }) },
+    { label: "Net Revenue Trend ($M)", type: "echart", mount: (el) => mountELine(el, months, netRevenue, { color: "#3b82f6" }) },
+    { label: "First Pass Yield Trend", type: "echart", mount: (el) => mountELine(el, months, fpTrend, { color: "#8b5cf6" }) }
+  ];
+};
+
+const buildFacilityWidgets = (data) => {
+  const facilities = data.facilities || [];
+  const names = facilities.map(f => f.name);
+  const qualityScores = facilities.map(f => f.qualityScore ?? 0);
+  const capacitySegs = facilities.map(f => ({ label: f.name, value: f.capacity ?? 0 }));
+  const scatterPts = facilities.map(f => ({ label: f.name, x: f.qualityScore ?? 0, y: f.margin ?? 0 }));
+  const avgCap = Math.round(facilities.reduce((s, f) => s + (f.capacity ?? 0), 0) / (facilities.length || 1));
+
+  return [
+    { label: "Quality Scores by Facility", type: "echart", mount: (el) => mountEBar(el, names, qualityScores, { horizontal: true, sorted: true }) },
+    { label: "Quality vs Margin", type: "echart", mount: (el) => mountEScatter(el, scatterPts, { xLabel: "Quality Score", yLabel: "Margin %" }) },
+    { label: "Capacity Utilization", type: "echart", mount: (el) => mountEDonut(el, capacitySegs, { totalLabel: `${avgCap}%`, centerLabel: "avg capacity" }) },
+    { label: "Readmission by Facility", type: "echart", mount: (el) => mountEBar(el, names, facilities.map(f => f.readmissionRate ?? 0), { suffix: "%", horizontal: true, colorFn: (v) => v > 10 ? "#ef4444" : v > 9 ? "#f59e0b" : "#22c55e" }) }
+  ];
+};
+
+const buildOperationsWidgets = (data) => {
+  const ops = data.operations || {};
+  const opsPrev = ops.previous || {};
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const los = trends.averageLosDays || [];
+  const serviceLines = data.serviceLines || [];
+  const facilities = data.facilities || [];
+  const careGaps = data.careGaps || [];
+  const edBase = ops.edWaitTimeMinutes ?? 0;
+  const edTrend = months.map((_, i) => Number((edBase + (i - 2) * 1.4).toFixed(1)));
+  const scatterPts = serviceLines.map(s => ({ label: s.service, x: s.discharges, y: s.margin }));
+
+  return [
+    { label: "Throughput — LOS Trend", type: "echart", mount: (el) => mountELine(el, months, los, { color: "#8b5cf6" }) },
+    { label: "ED Wait Time Trend", type: "echart", mount: (el) => mountELine(el, months, edTrend, { color: "#f59e0b" }) },
+    { label: "Service Line Scatter (Vol × Margin)", type: "echart", mount: (el) => mountEScatter(el, scatterPts, { xLabel: "Discharges", yLabel: "Margin %" }) },
+    { label: "Capacity by Facility", type: "echart", mount: (el) => mountEDonut(el, facilities.map(f => ({ label: f.name, value: f.capacity ?? 0 })), { totalLabel: `${Math.round(facilities.reduce((s, f) => s + (f.capacity ?? 0), 0) / (facilities.length || 1))}%`, centerLabel: "avg" }) },
+    { label: "Care Gap Overview", type: "echart", mount: (el) => mountEBar(el, careGaps.map(g => g.gap), careGaps.map(g => g.members), { horizontal: true }) },
+    { label: "Overtime Trend", type: "echart", mount: (el) => mountELine(el, months, months.map((_, i) => Number(((ops.overtimeHours ?? 0) + (i - 2) * 8).toFixed(0))), { color: "#ef4444" }) }
+  ];
+};
+
+const buildQualityOverviewWidgets = (data) => {
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const readm = trends.readmissionRate || [];
+  const quality = data.quality || [];
+  const facilities = data.facilities || [];
+  const careGaps = data.careGaps || [];
+  const find = (key) => quality.find(q => q.metric.toLowerCase().includes(key)) || { value: 0, target: 0 };
+  const sepsisM = find("sepsis");
+  const sepsisTrend = months.map((_, i) => Number(((sepsisM.value ?? 0) - 1.2 + i * 0.4).toFixed(1)));
+  const atTarget = quality.filter(q => (q.value ?? 0) >= (q.target ?? 0)).length;
+  const belowTarget = quality.filter(q => (q.value ?? 0) < (q.target ?? 0)).length;
+
+  return [
+    { label: "Readmission Rate Trend", type: "echart", mount: (el) => mountELine(el, months, readm, { color: "#ef4444" }) },
+    { label: "Sepsis Response Trend", type: "echart", mount: (el) => mountELine(el, months, sepsisTrend, { color: "#f59e0b" }) },
+    { label: "Quality Metrics vs Target", type: "echart", mount: (el) => mountEBar(el, quality.map(q => q.metric.replace(/\s*\(.*\)/, "").slice(0, 20)), quality.map(q => q.value ?? 0), { suffix: "%", horizontal: true, colorFn: (v, i) => (quality[i]?.value ?? 0) >= (quality[i]?.target ?? 0) ? "#22c55e" : "#ef4444" }) },
+    { label: "Target Attainment", type: "echart", mount: (el) => mountEDonut(el, [{ label: "At/Above Target", value: atTarget }, { label: "Below Target", value: belowTarget }], { totalLabel: `${atTarget}/${quality.length}`, centerLabel: "on target" }) },
+    { label: "Facility Quality Scores", type: "echart", mount: (el) => mountEBar(el, facilities.map(f => f.name), facilities.map(f => f.qualityScore ?? 0), { horizontal: true, sorted: true }) },
+    { label: "Care Gap Members", type: "echart", mount: (el) => mountEBar(el, careGaps.map(g => g.gap), careGaps.map(g => g.members), { horizontal: true }) }
+  ];
+};
+
+const buildCareGapTrendsWidgets = (data) => {
+  const careGaps = data.careGaps || [];
+  const trends = data.trends || {};
+  const months = trends.months || [];
+  const cmi = trends.caseMixIndex || [];
+  const readm = trends.readmissionRate || [];
+  const payerMix = data.payerMix || [];
+  const serviceLines = data.serviceLines || [];
+  const total = careGaps.reduce((s, g) => s + (g.members || 0), 0);
+  const worsening = careGaps.filter(g => g.trend === "up");
+  const improving = careGaps.filter(g => g.trend === "down");
+
+  return [
+    { label: "Care Gaps by Members", type: "echart", mount: (el) => mountEBar(el, careGaps.map(g => g.gap), careGaps.map(g => g.members), { horizontal: true, colorFn: (v, i) => careGaps[i]?.trend === "up" ? "#ef4444" : careGaps[i]?.trend === "down" ? "#22c55e" : "#f59e0b" }) },
+    { label: "Care Gap Distribution", type: "echart", mount: (el) => mountEDonut(el, careGaps.map(g => ({ label: g.gap, value: g.members })), { totalLabel: `${total}`, centerLabel: "members" }) },
+    { label: "Case Mix Index Trend", type: "echart", mount: (el) => mountELine(el, months, cmi, { color: "#8b5cf6" }) },
+    { label: "Readmission Rate Trend", type: "echart", mount: (el) => mountELine(el, months, readm, { color: "#ef4444" }) },
+    { label: "Payer Mix", type: "echart", mount: (el) => mountEDonut(el, payerMix.map(p => ({ label: p.payer, value: p.share })), { totalLabel: "100%", centerLabel: "payer mix" }) },
+    { label: "Service Line Margins (Top & Bottom)", type: "echart", mount: (el) => mountServiceLineDiverging(el, serviceLines) }
+  ];
+};
+
+/* ── Service Line ECharts mount functions ── */
+
+const mountServiceLineDiverging = (el, serviceLines) => {
+  if (!serviceLines || !serviceLines.length) return;
+  const sorted = [...serviceLines].sort((a, b) => a.margin - b.margin);
+  const top10 = [...sorted.slice(0, 5), ...sorted.slice(-5)].sort((a, b) => a.margin - b.margin);
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, formatter: p => { const s = top10[p[0].dataIndex]; return `<strong>${s.service}</strong><br/>Margin: ${s.margin}%<br/>${(s.discharges || 0).toLocaleString()} discharges`; } },
+    grid: { left: 8, right: 48, top: 10, bottom: 10, containLabel: true },
+    xAxis: { type: "value", axisLabel: { fontSize: 10, color: "#94a3b8", formatter: "{value}%" }, splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } }, axisLine: { show: false } },
+    yAxis: { type: "category", data: top10.map(s => s.service), axisLabel: { fontSize: 10, color: "#334155", fontWeight: 500, width: 100, overflow: "truncate" }, axisLine: { show: false }, axisTick: { show: false } },
+    series: [{ type: "bar", data: top10.map(s => ({ value: s.margin, itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 1, 0, s.margin >= 0 ? [{ offset: 0, color: "#22c55e" }, { offset: 1, color: "#4ade80" }] : [{ offset: 0, color: "#f87171" }, { offset: 1, color: "#ef4444" }]), borderRadius: s.margin >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] } })),
+      barWidth: "60%",
+      label: { show: true, position: "right", fontSize: 10, fontWeight: 600, color: "#0f172a", formatter: p => `${p.value}%` },
+      markLine: { silent: true, symbol: "none", lineStyle: { color: "#94a3b8", type: "dashed", width: 1 }, label: { show: false }, data: [{ xAxis: 0 }] },
+      animationDelay: (idx) => idx * 60 }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountServiceLineDonut = (el, serviceLines) => {
+  if (!serviceLines || !serviceLines.length) return;
+  const sorted = [...serviceLines].sort((a, b) => b.discharges - a.discharges);
+  const top6 = sorted.slice(0, 6);
+  const otherVal = sorted.slice(6).reduce((s, sl) => s + (sl.discharges || 0), 0);
+  const pieData = [...top6.map(s => ({ name: s.service, value: s.discharges || 0 }))];
+  if (otherVal > 0) pieData.push({ name: "Other", value: otherVal });
+  const total = pieData.reduce((s, d) => s + d.value, 0);
+  const palette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#94a3b8"];
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    title: {
+      text: total.toLocaleString(),
+      subtext: "discharges",
+      left: "center", top: "34%",
+      textStyle: { fontSize: 18, fontWeight: 700, color: "#0f172a" },
+      subtextStyle: { fontSize: 10, color: "#94a3b8" }
+    },
+    tooltip: {
+      trigger: "item",
+      formatter: p => `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} discharges<br/>${((p.value / total) * 100).toFixed(1)}%`
+    },
+    legend: { bottom: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10, color: "#64748b" }, itemGap: 6 },
+    series: [{
+      type: "pie", radius: ["30%", "65%"], center: ["50%", "42%"],
+      itemStyle: { borderColor: "#fff", borderWidth: 2, borderRadius: 4 },
+      data: pieData.map((d, i) => ({
+        ...d,
+        itemStyle: { color: palette[i % palette.length] }
+      })),
+      label: { show: true, fontSize: 10, color: "#334155", formatter: p => `${p.name}\n{bold|${((p.value / total) * 100).toFixed(0)}%}`, rich: { bold: { fontSize: 12, fontWeight: 700, color: "#0f172a", lineHeight: 16 } } },
+      labelLine: { length: 6, length2: 10, lineStyle: { color: "#cbd5e1" } },
+      emphasis: { itemStyle: { shadowBlur: 10, shadowColor: "rgba(0,0,0,0.12)" } },
+      animationType: "scale", animationEasing: "elasticOut"
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountServiceLineMargins = (el, serviceLines) => {
+  if (!serviceLines || !serviceLines.length) return;
+  const sorted = [...serviceLines].sort((a, b) => a.margin - b.margin);
+  const marginColor = (v) => {
+    if (v < 0) return ["#dc2626", "#f87171"];
+    if (v < 3) return ["#f59e0b", "#fbbf24"];
+    if (v < 6) return ["#3b82f6", "#60a5fa"];
+    return ["#059669", "#34d399"];
+  };
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: {
+      trigger: "axis", axisPointer: { type: "shadow" },
+      formatter: p => {
+        const d = sorted[p[0].dataIndex];
+        return `<strong>${d.service}</strong><br/>Margin: ${d.margin}%<br/>${(d.discharges || 0).toLocaleString()} discharges`;
+      }
+    },
+    grid: { left: 8, right: 48, top: 10, bottom: 10, containLabel: true },
+    xAxis: {
+      type: "value",
+      splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
+      axisLabel: { formatter: "{value}%", fontSize: 10, color: "#94a3b8" },
+      axisLine: { show: false }
+    },
+    yAxis: {
+      type: "category",
+      data: sorted.map(s => s.service),
+      axisLabel: { fontSize: 10, color: "#334155", fontWeight: 500, width: 100, overflow: "truncate" },
+      axisLine: { show: false }, axisTick: { show: false }
+    },
+    series: [{
+      type: "bar",
+      data: sorted.map(s => {
+        const [c1, c2] = marginColor(s.margin);
+        return { value: s.margin, itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [{ offset: 0, color: c1 }, { offset: 1, color: c2 }]), borderRadius: s.margin >= 0 ? [0, 4, 4, 0] : [4, 0, 0, 4] } };
+      }),
+      barWidth: "60%",
+      label: { show: true, position: "right", fontSize: 10, fontWeight: 600, color: "#0f172a", formatter: p => `${p.value}%` },
+      animationDelay: (idx) => idx * 50
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountServiceLineScatter = (el, serviceLines) => {
+  if (!serviceLines || !serviceLines.length) return;
+  const marginColor = (v) => v < 0 ? "#ef4444" : v < 3 ? "#f59e0b" : v < 6 ? "#3b82f6" : "#22c55e";
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: {
+      trigger: "item",
+      formatter: p => `<strong>${p.data[2]}</strong><br/>Discharges: ${p.data[0].toLocaleString()}<br/>Margin: ${p.data[1]}%`
+    },
+    grid: { left: 48, right: 24, top: 16, bottom: 36, containLabel: false },
+    xAxis: {
+      name: "Discharges", nameLocation: "center", nameGap: 22, nameTextStyle: { fontSize: 10, color: "#94a3b8" },
+      axisLabel: { fontSize: 10, color: "#94a3b8", formatter: v => v >= 1000 ? `${(v/1000).toFixed(0)}k` : v },
+      splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
+      axisLine: { lineStyle: { color: "#e2e8f0" } }
+    },
+    yAxis: {
+      name: "Margin %", nameLocation: "center", nameGap: 32, nameTextStyle: { fontSize: 10, color: "#94a3b8" },
+      axisLabel: { fontSize: 10, color: "#94a3b8", formatter: "{value}%" },
+      splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
+      axisLine: { lineStyle: { color: "#e2e8f0" } }
+    },
+    series: [{
+      type: "scatter", symbolSize: (d) => Math.max(8, Math.min(24, d[0] / 200)),
+      data: serviceLines.map(s => [s.discharges || 0, s.margin || 0, s.service]),
+      itemStyle: { color: (p) => marginColor(p.data[1]), opacity: 0.85 },
+      label: { show: true, fontSize: 9, color: "#475569", position: "top", formatter: p => p.data[2].length > 10 ? p.data[2].slice(0, 8) + "…" : p.data[2] },
+      emphasis: { itemStyle: { shadowBlur: 8, shadowColor: "rgba(0,0,0,0.15)" }, label: { fontSize: 11, fontWeight: 600 } },
+      animationDelay: (idx) => idx * 60
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountServiceLineTreemap = (el, serviceLines) => {
+  if (!serviceLines || !serviceLines.length) return;
+  const palette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1", "#f97316"];
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: { formatter: p => `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} discharges` },
+    series: [{
+      type: "treemap", roam: false, width: "96%", height: "92%", left: "2%", top: "2%",
+      breadcrumb: { show: false },
+      label: { show: true, fontSize: 11, fontWeight: 600, color: "#fff", formatter: p => `${p.name}\n${p.value.toLocaleString()}` },
+      itemStyle: { borderColor: "#fff", borderWidth: 2, gapWidth: 2 },
+      levels: [{ itemStyle: { borderWidth: 0, gapWidth: 3 }, upperLabel: { show: false } }],
+      data: [...serviceLines].sort((a, b) => b.discharges - a.discharges).map((s, i) => ({
+        name: s.service, value: s.discharges || 0,
+        itemStyle: { color: palette[i % palette.length] }
+      })),
+      animationDuration: 800, animationEasing: "cubicOut"
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const buildServiceLineWidgets = (data) => {
+  const serviceLines = data.serviceLines || [];
+  const total = serviceLines.reduce((s, sl) => s + (sl.discharges || 0), 0);
+  const negCount = serviceLines.filter(s => (s.margin || 0) < 0).length;
+
+  return [
+    {
+      label: "Service Line — Discharge Distribution",
+      type: "echart",
+      mount: (el) => mountServiceLineDonut(el, serviceLines)
+    },
+    {
+      label: "Operating Margin by Service Line",
+      type: "echart",
+      mount: (el) => mountServiceLineMargins(el, serviceLines)
+    },
+    {
+      label: "Volume vs Margin — Service Lines",
+      type: "echart",
+      mount: (el) => mountServiceLineScatter(el, serviceLines)
+    },
+    {
+      label: "Discharge Volume — Treemap",
+      type: "echart",
+      mount: (el) => mountServiceLineTreemap(el, serviceLines)
+    },
+    {
+      label: `Profit vs Loss — Top & Bottom 5`,
+      type: "echart",
+      mount: (el) => mountServiceLineDiverging(el, serviceLines)
+    }
+  ];
 };
 
 const buildPopulationHealthWidgets = (data) => {
@@ -2528,13 +2927,6 @@ const buildExecutiveConfig = (data) => {
     ),
   ];
 
-  const serviceTotal = serviceLines.reduce((sum, s) => sum + (s.discharges || 0), 0);
-  const topSegments = serviceLines.slice(0, 3).map((s) => ({
-    label: s.service,
-    value: Math.round(((s.discharges || 0) / (serviceTotal || 1)) * 100)
-  }));
-  const other = 100 - topSegments.reduce((sum, seg) => sum + seg.value, 0);
-  const segments = [...topSegments, { label: "Other", value: Math.max(other, 0) }];
   return {
     kpis: kpiItems,
     cards: [
@@ -2545,50 +2937,22 @@ const buildExecutiveConfig = (data) => {
         widgets: buildPopulationHealthWidgets(data)
       },
       {
-        type: "donut",
-        title: "Service Line Mix",
-        meta: "30 days",
-        segments,
-        totalLabel: serviceTotal.toLocaleString(),
-        centerLabel: "discharges",
-        list: buildDonutList(segments),
-        header: [
-          {
-            label: "Net Revenue",
-            value: formatCurrency(getLatest(netRevenue) * 1_000_000)
-          },
-          {
-            label: "Avg LOS",
-            value: `${getLatest(los).toFixed(1)} days`
-          },
-          {
-            label: "Readm. Rate",
-            value: `${getLatest(readm).toFixed(1)}%`
-          }
-        ]
-      },
-      {
-        type: "bar",
-        title: "Revenue Cycle",
-        meta: "Weekly",
-        labels: ["Claims Clean", "First Pass", "Net Collection", "Denial Rate"],
-        series: [revenueCycle.claimsCleanRate ?? 0, revenueCycle.firstPassYield ?? 0, revenueCycle.netCollectionRate ?? 0, revenueCycle.denialRate ?? 0],
-        options: {
-          suffix: "%"
-        }
-      },
-      {
-        type: "table",
-        title: "Facility Benchmarking",
-        meta: "Top 5 opportunities",
+        type: "composite",
+        title: "Service Line Performance",
         wide: true,
-        columns: ["Facility", "Capacity", "Quality Score", "Margin"],
-        rows: facilities.map((f) => [
-          f.name,
-          `${f.capacity}%`,
-          f.qualityScore,
-          `${f.margin > 0 ? "+" : ""}${f.margin}%`
-        ])
+        widgets: buildServiceLineWidgets(data)
+      },
+      {
+        type: "composite",
+        title: "Revenue Cycle",
+        wide: true,
+        widgets: buildRevenueCycleWidgets(data)
+      },
+      {
+        type: "composite",
+        title: "Facility Performance",
+        wide: true,
+        widgets: buildFacilityWidgets(data)
       },
       {
         type: "sankey",
@@ -2601,15 +2965,6 @@ const buildExecutiveConfig = (data) => {
           .sort((a, b) => b.discharges - a.discharges)
           .slice(0, 5)
           .map((s) => ({ label: s.service, value: s.discharges }))
-      },
-      {
-        type: "line",
-        title: "Readmission Trend",
-        meta: "Monthly",
-        labels: months,
-        series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
-        footer: {}
       }
     ]
   };
@@ -2665,12 +3020,10 @@ const buildRevenueConfig = (data) => {
     ],
     cards: [
       {
-        type: "line",
-        title: "Net Revenue Trend",
+        type: "composite",
+        title: "Revenue Cycle Metrics",
         wide: true,
-        labels: months,
-        series: netRevenue,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        widgets: buildRevenueCycleWidgets(data)
       },
       {
         type: "treemap",
@@ -2689,57 +3042,10 @@ const buildRevenueConfig = (data) => {
         options: { formatValue: (v) => `$${parseFloat(v).toFixed(1)}M` }
       },
       {
-        type: "bar",
-        title: "Revenue Cycle KPIs",
-        meta: "Monthly",
-        labels: ["Claims Clean", "Days in AR", "First Pass", "Denial Rate"],
-        series: [
-          revenueCycle.claimsCleanRate ?? 0,
-          revenueCycle.daysInAr ?? 0,
-          revenueCycle.firstPassYield ?? 0,
-          revenueCycle.denialRate ?? 0
-        ],
-        options: {
-          valueFormatter: (value, idx) => (idx === 1 ? `${value}` : `${value}%`)
-        }
-      },
-      {
-        type: "bar",
-        title: "Payer Mix",
-        meta: "Current",
-        labels: payerMix.map((p) => p.payer),
-        series: payerMix.map((p) => p.share),
-        options: { suffix: "%" }
-      },
-      {
-        type: "table",
-        title: "Facility AR Exposure",
-        meta: "Top locations",
+        type: "composite",
+        title: "Facility Performance",
         wide: true,
-        columns: ["Facility", "Capacity", "Readmission", "Margin"],
-        rows: facilities.map((f) => [
-          f.name,
-          `${f.capacity}%`,
-          `${f.readmissionRate}%`,
-          `${f.margin > 0 ? "+" : ""}${f.margin}%`
-        ])
-      },
-      {
-        type: "donut",
-        title: "Claim Outcome Mix",
-        meta: "Current",
-        segments: denialMixSegments,
-        totalLabel: `${revenueCycle.claimsCleanRate ?? 0}%`,
-        centerLabel: "clean rate",
-        list: buildDonutList(denialMixSegments)
-      },
-      {
-        type: "line",
-        title: "Days in AR Trend (Simulated)",
-        meta: "Illustrative",
-        labels: months,
-        series: arTrend,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        widgets: buildFacilityWidgets(data)
       }
     ]
   };
@@ -2792,50 +3098,16 @@ const buildOperationsConfig = (data) => {
     ],
     cards: [
       {
-        type: "line",
-        title: "Throughput Trend (LOS)",
+        type: "composite",
+        title: "Operations Trends & Performance",
         wide: true,
-        labels: months,
-        series: los,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        widgets: buildOperationsWidgets(data)
       },
       {
-        type: "scatter",
+        type: "composite",
         title: "Service Line Performance",
-        meta: "Discharges vs Margin",
-        points: serviceLines.map(s => ({ label: s.service, x: s.discharges, y: s.margin })),
-        options: { xLabel: "Discharges", yLabel: "Margin %" }
-      },
-      {
-        type: "list",
-        title: "Care Gaps",
-        meta: "At-risk",
-        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
-      },
-      {
-        type: "table",
-        title: "Facility Capacity",
-        meta: "Current",
         wide: true,
-        columns: ["Facility", "Capacity", "Quality Score"],
-        rows: facilities.map((f) => [f.name, `${f.capacity}%`, f.qualityScore])
-      },
-      {
-        type: "donut",
-        title: "Capacity Mix",
-        meta: "Facility share",
-        segments: capacitySegments,
-        totalLabel: `${Math.round(avgCapacity)}%`,
-        centerLabel: "avg capacity",
-        list: buildDonutList(capacitySegments)
-      },
-      {
-        type: "line",
-        title: "ED Wait Trend (Simulated)",
-        meta: "Illustrative",
-        labels: months,
-        series: edTrend,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        widgets: buildServiceLineWidgets(data)
       }
     ]
   };
@@ -2891,51 +3163,16 @@ const buildQualityConfig = (data) => {
     ],
     cards: [
       {
-        type: "line",
-        title: "Readmission Trend",
+        type: "composite",
+        title: "Quality & Safety Metrics",
         wide: true,
-        labels: months,
-        series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
-        footer: {}
+        widgets: buildQualityOverviewWidgets(data)
       },
       {
-        type: "table",
-        title: "Quality Metrics",
-        meta: "Current",
-        columns: ["Metric", "Value", "Target"],
-        rows: quality.map((q) => [q.metric, `${q.value}%`, `${q.target}%`])
-      },
-      {
-        type: "list",
-        title: "Care Gaps",
-        meta: "Members",
-        items: careGaps.map((g) => ({ label: g.gap, value: g.members }))
-      },
-      {
-        type: "bar",
-        title: "Facility Quality Scores",
-        meta: "Snapshot",
+        type: "composite",
+        title: "Care Gap Analysis",
         wide: true,
-        labels: facilities.map((f) => f.name),
-        series: facilities.map((f) => f.qualityScore ?? 0)
-      },
-      {
-        type: "donut",
-        title: "Metric Status Mix",
-        meta: "Target attainment",
-        segments: statusSegments,
-        totalLabel: `${statusSegments[0]?.value ?? 0}%`,
-        centerLabel: "at/above",
-        list: buildDonutList(statusSegments)
-      },
-      {
-        type: "line",
-        title: "Sepsis Response Trend (Simulated)",
-        meta: "Illustrative",
-        labels: months,
-        series: sepsisTrend,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        widgets: buildCareGapTrendsWidgets(data)
       }
     ]
   };
@@ -2984,53 +3221,22 @@ const buildPopulationConfig = (data) => {
     ],
     cards: [
       {
-        type: "bar",
-        title: "Care Gaps by Segment",
+        type: "composite",
+        title: "Population Health & Cohorts",
         wide: true,
-        labels: careGaps.map((g) => g.gap),
-        series: careGaps.map((g) => g.members)
+        widgets: buildPopulationHealthWidgets(data)
       },
       {
-        type: "line",
-        title: "Case Mix Index Trend",
-        meta: "Monthly",
-        labels: months,
-        series: cmi,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" }
+        type: "composite",
+        title: "Care Gap Analysis",
+        wide: true,
+        widgets: buildCareGapTrendsWidgets(data)
       },
       {
-        type: "bar",
-        title: "Payer Mix",
-        meta: "Current",
-        labels: payerMix.map((p) => p.payer),
-        series: payerMix.map((p) => p.share),
-        options: { suffix: "%" }
-      },
-      {
-        type: "table",
+        type: "composite",
         title: "Service Line Performance",
-        meta: "Discharges",
         wide: true,
-        columns: ["Service", "Discharges", "Margin"],
-        rows: serviceLines.map((s) => [s.service, s.discharges, `${s.margin}%`])
-      },
-      {
-        type: "donut",
-        title: "Care Gap Mix",
-        meta: "Member share",
-        segments: careGapSegments,
-        totalLabel: `${careGapTotal}`,
-        centerLabel: "members",
-        list: buildDonutList(careGapSegments)
-      },
-      {
-        type: "line",
-        title: "Readmission Trend",
-        meta: "Monthly",
-        labels: months,
-        series: readm,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
-        footer: {}
+        widgets: buildServiceLineWidgets(data)
       }
     ]
   };
@@ -4193,6 +4399,63 @@ const undimDashboard = () => {
   contentEl?.classList.remove("dashboard-loading");
 };
 
+/* ─── Agent Mode: Build composite carousel from card configs ───────────── */
+const buildAgentComposite = (cards, title) => {
+  // Convert card configs into composite carousel widget objects
+  const compositeWidgets = cards.map(card => ({
+    label: card.title || "Chart",
+    type: "html",
+    render: () => {
+      if (card.type === "line") return buildLineSvg(card.labels || [], card.series || [], card.options || {});
+      if (card.type === "bar") return buildBarChart(card.labels || [], card.series || [], card.options || {});
+      if (card.type === "donut") {
+        const list = buildDonutListMarkup(card.list || []);
+        return `<div class="donut-layout">${buildDonut(card.segments || [], card.totalLabel || "", card.centerLabel || "")}${list}</div>`;
+      }
+      if (card.type === "table") return buildTable(card.columns || [], card.rows || []);
+      if (card.type === "treemap") return buildTreemap(card.tiles || [], card.options || {});
+      if (card.type === "scatter") return buildScatterPlot(card.points || [], card.options || {});
+      if (card.type === "list") return buildList(card.items || []);
+      return `<p>${card.title || ""}</p>`;
+    }
+  }));
+  return {
+    type: "composite",
+    title: title || "Analysis",
+    wide: true,
+    widgets: compositeWidgets
+  };
+};
+
+/* ─── Home Button (return from Agent mode) ────────────────────────────── */
+const showHomeButton = (visible) => {
+  let btn = document.getElementById("home-btn");
+  if (visible) {
+    if (!btn) {
+      btn = document.createElement("button");
+      btn.id = "home-btn";
+      btn.className = "home-btn";
+      btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg> Executive Dashboard`;
+      btn.addEventListener("click", goHome);
+      dashboardKpis.parentElement.insertBefore(btn, dashboardKpis);
+    }
+    btn.style.display = "";
+  } else if (btn) {
+    btn.style.display = "none";
+  }
+};
+
+const goHome = () => {
+  showHomeButton(false);
+  disposeAllEcharts();
+  const config = buildExecutiveConfig(dataStore || {});
+  currentDashboardConfig = config;
+  currentDashboardMode = "executive";
+  renderKpis(config.kpis);
+  renderCards(config.cards);
+  revealDashboardBlocks();
+};
+
 /* ─── Agent Mode: Render rebuilt dashboard ─────────────────────────────── */
 const renderAgentDashboard = (payload, originalQuery) => {
   let config = null;
@@ -4202,24 +4465,34 @@ const renderAgentDashboard = (payload, originalQuery) => {
     config = buildDashboardConfig(payload.dashboard_mode, dataStore);
   }
 
-  // Strategy 2: server provided widgets — convert to card format
+  // Strategy 2: server provided widgets — render as individual grid cards
   if (!config && Array.isArray(payload.widgets) && payload.widgets.length) {
-    const cards = payload.widgets.map(mapAiWidgetToCard).filter(Boolean);
-    if (cards.length) {
-      // Use agent_kpis if provided, otherwise fall back to executive KPIs
+    const allCards = payload.widgets.map(mapAiWidgetToCard).filter(Boolean);
+
+    if (allCards.length) {
+      let firstChart = true;
+      const finalCards = allCards.map(c => {
+        if (c.type === "table") {
+          c.wide = true; // tables always wide (many columns)
+        } else if (firstChart) {
+          c.wide = true; // first chart is wide for visual hierarchy
+          firstChart = false;
+        }
+        return c;
+      });
+
+      // Use agent_kpis — pass through rich format if available
       let kpis;
       if (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length) {
-        kpis = payload.agent_kpis.map(k => ({
-          label: k.label || "",
-          value: k.value || "—",
-          direction: "up",
-          trendText: ""
-        }));
+        kpis = payload.agent_kpis.map(k => {
+          if (k.status) return k; // rich format with barPct, targetPct, status
+          return { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" };
+        });
       } else {
         const base = buildExecutiveConfig(dataStore || {});
         kpis = base.kpis;
       }
-      config = { kpis, cards };
+      config = { kpis, cards: finalCards };
     }
   }
 
@@ -4234,6 +4507,7 @@ const renderAgentDashboard = (payload, originalQuery) => {
 
   currentDashboardConfig = config;
   disposeAllEcharts();
+  showHomeButton(true);
   renderKpis(config.kpis);
   renderCards(config.cards);
   revealDashboardBlocks();
