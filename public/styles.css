@@ -3093,6 +3093,131 @@ h3,
   aspect-ratio: 520 / 220;
 }
 
+/* ── Composite carousel widget ────────────────── */
+.composite-carousel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.composite-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.composite-label {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composite-arrows {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.composite-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.composite-arrow:hover {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.composite-counter {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  text-align: center;
+}
+
+.composite-slides {
+  position: relative;
+}
+
+.composite-slide {
+  display: none;
+}
+
+.composite-slide.active {
+  display: block;
+}
+
+.composite-slide-body {
+  min-height: 0;
+}
+
+/* ── ECharts container ────────────────────────── */
+.echart-container {
+  width: 100%;
+  height: 280px;
+}
+
+/* ── Mini Table (High-Risk Cohorts) ───────────── */
+.mtbl {
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-base);
+}
+
+.mtbl-row {
+  display: grid;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #f5f7fb;
+  align-items: center;
+}
+
+.mtbl-row.mtbl-header {
+  background: transparent;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-weight: var(--fw-medium);
+  letter-spacing: 0.02em;
+}
+
+.mtbl-row:not(.mtbl-header) {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  transition: background 0.15s ease;
+}
+
+.mtbl-row:not(.mtbl-header):hover {
+  background: #eef2ff;
+}
+
+.mtbl-row span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mtbl-accent {
+  font-weight: var(--fw-semibold);
+  color: var(--accent-dark);
+}
+
 .chart-x-labels {
   position: relative;
   height: 22px;

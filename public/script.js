@@ -130,6 +130,12 @@ let chatkitInitAttempted = false;
 
 let dataStore = null;
 const chartRegistry = {}; // keyed by chartId, stores scrubber data for line charts
+let echartsInstances = [];
+let usaGeoCache = null;
+const disposeAllEcharts = () => {
+  echartsInstances.forEach(c => { try { c.dispose(); } catch(_) {} });
+  echartsInstances = [];
+};
 let currentDashboardMode = "executive";
 let currentDashboardConfig = null;
 let reportTimers = [];
@@ -1733,6 +1739,467 @@ const buildSankey = (sources, targets) => {
   return `<div class="sankey-wrap"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block;width:100%;height:100%">${paths.join('')}${nodesSvg}${labelsSvg}</svg></div>`;
 };
 
+/* ── Population Health: Composite mini-widget builders ─── */
+
+const mountRiskHistogram = (el, buckets) => {
+  if (!buckets || !buckets.length) return;
+  const total = buckets.reduce((s, b) => s + b.patients, 0);
+  const colors = ["#22c55e", "#84cc16", "#eab308", "#f97316", "#ef4444"];
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    title: {
+      text: total.toLocaleString(),
+      subtext: "patients scored",
+      left: "center",
+      top: "36%",
+      textStyle: { fontSize: 18, fontWeight: 700, color: "#0f172a" },
+      subtextStyle: { fontSize: 10, color: "#94a3b8" }
+    },
+    tooltip: {
+      trigger: "item",
+      formatter: p => {
+        const pct = ((p.value / total) * 100).toFixed(1);
+        return `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} patients<br/>${pct}% of ${total.toLocaleString()} total`;
+      }
+    },
+    legend: {
+      bottom: 0,
+      itemWidth: 10,
+      itemHeight: 10,
+      textStyle: { fontSize: 10, color: "#64748b" },
+      itemGap: 8
+    },
+    series: [{
+      type: "pie",
+      roseType: "radius",
+      radius: ["18%", "65%"],
+      center: ["50%", "44%"],
+      itemStyle: { borderColor: "#fff", borderWidth: 2, borderRadius: 6 },
+      data: buckets.map((b, i) => ({
+        name: b.bucket,
+        value: b.patients,
+        itemStyle: {
+          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+            { offset: 0, color: colors[i] },
+            { offset: 1, color: colors[i] + "bb" }
+          ])
+        }
+      })),
+      label: {
+        show: true,
+        fontSize: 11,
+        color: "#334155",
+        formatter: p => `${p.name}\n{bold|${((p.value / total) * 100).toFixed(0)}%}`,
+        rich: { bold: { fontSize: 13, fontWeight: 700, color: "#0f172a", lineHeight: 18 } }
+      },
+      labelLine: { length: 8, length2: 12, lineStyle: { color: "#cbd5e1" } },
+      emphasis: {
+        itemStyle: { shadowBlur: 12, shadowColor: "rgba(0,0,0,0.15)" },
+        label: { fontSize: 12 }
+      },
+      animationType: "scale",
+      animationEasing: "elasticOut"
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountRegionBars = (el, regions) => {
+  if (!regions || !regions.length) return;
+  const sorted = [...regions].sort((a, b) => b.avgRisk - a.avgRisk);
+  const riskColor = (v) => {
+    if (v >= 48) return ["#dc2626", "#f87171"];
+    if (v >= 38) return ["#f59e0b", "#fbbf24"];
+    if (v >= 32) return ["#3b82f6", "#60a5fa"];
+    return ["#22c55e", "#4ade80"];
+  };
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      formatter: p => {
+        const d = sorted[p[0].dataIndex];
+        return `<strong>${d.name}</strong><br/>Avg Risk: ${d.avgRisk}<br/>${d.patients.toLocaleString()} patients`;
+      }
+    },
+    grid: { left: 8, right: 40, top: 10, bottom: 10, containLabel: true },
+    xAxis: {
+      type: "value",
+      max: 60,
+      axisLabel: { show: false },
+      splitLine: { lineStyle: { color: "#f1f5f9", type: "dashed" } },
+      axisLine: { show: false }
+    },
+    yAxis: {
+      type: "category",
+      data: sorted.map(r => r.name),
+      axisLabel: { fontSize: 11, color: "#334155", fontWeight: 500 },
+      axisLine: { show: false },
+      axisTick: { show: false }
+    },
+    series: [{
+      type: "bar",
+      data: sorted.map(r => {
+        const [c1, c2] = riskColor(r.avgRisk);
+        return {
+          value: r.avgRisk,
+          itemStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+              { offset: 0, color: c1 },
+              { offset: 1, color: c2 }
+            ]),
+            borderRadius: [0, 4, 4, 0]
+          }
+        };
+      }),
+      barWidth: "55%",
+      label: { show: true, position: "right", fontSize: 12, fontWeight: 700, color: "#0f172a" },
+      animationDelay: (idx) => idx * 80
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountRegionMap = (el, regions) => {
+  if (!regions || !regions.length) return;
+  const riskColor = (v) => {
+    if (v >= 48) return "#ef4444";
+    if (v >= 38) return "#f59e0b";
+    if (v >= 32) return "#3b82f6";
+    return "#22c55e";
+  };
+  const maxPatients = Math.max(...regions.map(r => r.patients));
+
+  const renderMap = (geoJson) => {
+    if (!echarts.getMap("USA")) echarts.registerMap("USA", geoJson);
+    const chart = echarts.init(el, null, { renderer: "svg" });
+    chart.setOption({
+      tooltip: {
+        trigger: "item",
+        formatter: p => {
+          if (!p.data || !p.data.info) return "";
+          const r = p.data.info;
+          return `<strong>${r.name}</strong><br/>Avg Risk Score: <strong>${r.avgRisk}</strong><br/>${r.patients.toLocaleString()} patients`;
+        }
+      },
+      geo: {
+        map: "USA",
+        roam: false,
+        zoom: 1.8,
+        center: [-96, 38.5],
+        top: 10,
+        bottom: 10,
+        left: 10,
+        right: 10,
+        itemStyle: { areaColor: "#f1f5f9", borderColor: "#cbd5e1", borderWidth: 0.4 },
+        emphasis: { disabled: true },
+        silent: true,
+        label: { show: false }
+      },
+      series: [{
+        type: "effectScatter",
+        coordinateSystem: "geo",
+        data: regions.map(r => ({
+          name: r.name,
+          value: [r.lng, r.lat, r.avgRisk],
+          info: r,
+          symbolSize: 6 + (r.patients / maxPatients) * 8,
+          itemStyle: {
+            color: riskColor(r.avgRisk),
+            shadowBlur: 6,
+            shadowColor: riskColor(r.avgRisk) + "44"
+          }
+        })),
+        rippleEffect: { brushType: "stroke", scale: 2, period: 5 },
+        label: {
+          show: true,
+          formatter: p => p.data.info.name.replace(" District", ""),
+          position: "top",
+          distance: 6,
+          fontSize: 9,
+          color: "#475569",
+          fontWeight: 600
+        }
+      }]
+    });
+    echartsInstances.push(chart);
+  };
+
+  if (usaGeoCache) { renderMap(usaGeoCache); return; }
+
+  fetch("/usa-geo.json")
+    .then(r => r.json())
+    .then(json => { usaGeoCache = json; renderMap(json); })
+    .catch(() => mountRegionBars(el, regions));
+};
+
+const mountCohortHeatmap = (el, heatmap) => {
+  const conditions = heatmap.conditions || [];
+  const riskLevels = heatmap.riskLevels || [];
+  const values = heatmap.values || [];
+  if (!conditions.length || !values.length) return;
+  const data = [];
+  values.forEach((row, ri) => row.forEach((v, ci) => data.push([ci, ri, v])));
+  const flat = values.flat();
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: {
+      position: "top",
+      formatter: p => `${conditions[p.value[1]]} × ${riskLevels[p.value[0]]}<br/><strong>${p.value[2]}</strong> patients`
+    },
+    grid: { left: 90, right: 12, top: 8, bottom: 36 },
+    xAxis: {
+      type: "category",
+      data: riskLevels,
+      position: "bottom",
+      axisLabel: { fontSize: 11, color: "#64748b", fontWeight: 600 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitArea: { show: false }
+    },
+    yAxis: {
+      type: "category",
+      data: conditions,
+      axisLabel: { fontSize: 11, color: "#334155" },
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitArea: { show: false }
+    },
+    visualMap: {
+      min: Math.min(...flat),
+      max: Math.max(...flat),
+      calculable: false,
+      orient: "horizontal",
+      left: "center",
+      bottom: 0,
+      itemWidth: 12,
+      itemHeight: 60,
+      textStyle: { fontSize: 10, color: "#94a3b8" },
+      inRange: { color: ["#eff6ff", "#93c5fd", "#3b82f6", "#1e40af"] }
+    },
+    series: [{
+      type: "heatmap",
+      data: data,
+      label: { show: true, fontSize: 12, fontWeight: 700, color: "#1e293b" },
+      emphasis: { itemStyle: { shadowBlur: 6, shadowColor: "rgba(0,0,0,0.15)" } },
+      itemStyle: { borderWidth: 3, borderColor: "#fff", borderRadius: 4 }
+    }]
+  });
+  echartsInstances.push(chart);
+};
+
+const mountRegionTrends = (el, regions) => {
+  if (!regions || !regions.length) return;
+  const months = ["Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan"];
+  const palette = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#8b5cf6"];
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  chart.setOption({
+    tooltip: { trigger: "axis" },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 10, color: "#64748b" },
+      itemWidth: 12,
+      itemHeight: 8,
+      itemGap: 10
+    },
+    grid: { left: 8, right: 8, top: 8, bottom: 40, containLabel: true },
+    xAxis: {
+      type: "category",
+      data: months,
+      boundaryGap: false,
+      axisLabel: { fontSize: 10, color: "#94a3b8" },
+      axisLine: { lineStyle: { color: "#e2e8f0" } }
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { fontSize: 10, color: "#94a3b8" },
+      splitLine: { lineStyle: { color: "#f1f5f9" } }
+    },
+    series: regions.map((r, i) => ({
+      name: r.name,
+      type: "line",
+      smooth: true,
+      symbol: "circle",
+      symbolSize: 5,
+      data: r.trend,
+      lineStyle: { width: 2, color: palette[i % palette.length] },
+      itemStyle: { color: palette[i % palette.length] },
+      areaStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+        { offset: 0, color: palette[i % palette.length] + "18" },
+        { offset: 1, color: palette[i % palette.length] + "02" }
+      ])}
+    }))
+  });
+  echartsInstances.push(chart);
+};
+
+const mountEquityBars = (el, equity) => {
+  if (!equity || !equity.length) return;
+  const hasEd = equity[0] && equity[0].edVisitRate != null;
+  const chart = echarts.init(el, null, { renderer: "svg" });
+  const series = [
+    {
+      name: "Avg Risk",
+      type: "bar",
+      data: equity.map(e => e.avgRisk),
+      barWidth: hasEd ? "26%" : "35%",
+      itemStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+          { offset: 0, color: "#3b82f6" },
+          { offset: 1, color: "#60a5fa" }
+        ]),
+        borderRadius: [0, 3, 3, 0]
+      },
+      label: { show: true, position: "right", fontSize: 10, color: "#334155" }
+    },
+    {
+      name: "Readmission %",
+      type: "bar",
+      data: equity.map(e => e.readmissionRate),
+      barWidth: hasEd ? "26%" : "35%",
+      itemStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+          { offset: 0, color: "#ef4444" },
+          { offset: 1, color: "#f87171" }
+        ]),
+        borderRadius: [0, 3, 3, 0]
+      },
+      label: { show: true, position: "right", fontSize: 10, color: "#334155", formatter: p => p.value + "%" }
+    }
+  ];
+  if (hasEd) {
+    series.push({
+      name: "ED Visits / 1k",
+      type: "bar",
+      data: equity.map(e => e.edVisitRate),
+      barWidth: "26%",
+      itemStyle: {
+        color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
+          { offset: 0, color: "#f59e0b" },
+          { offset: 1, color: "#fbbf24" }
+        ]),
+        borderRadius: [0, 3, 3, 0]
+      },
+      label: { show: true, position: "right", fontSize: 10, color: "#334155" }
+    });
+  }
+  chart.setOption({
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+    legend: {
+      bottom: 0,
+      textStyle: { fontSize: 10, color: "#64748b" },
+      itemWidth: 12,
+      itemHeight: 8
+    },
+    grid: { left: 8, right: 16, top: 8, bottom: 36, containLabel: true },
+    yAxis: {
+      type: "category",
+      data: equity.map(e => e.group),
+      axisLabel: { fontSize: 11, color: "#334155" },
+      axisLine: { show: false },
+      axisTick: { show: false }
+    },
+    xAxis: {
+      type: "value",
+      axisLabel: { fontSize: 10, color: "#94a3b8" },
+      splitLine: { lineStyle: { color: "#f1f5f9" } }
+    },
+    series
+  });
+  echartsInstances.push(chart);
+};
+
+const buildMiniTable = (columns, rows) => {
+  if (!columns || !rows) return "";
+  const colCount = columns.length;
+  const gridCols = colCount <= 3 ? "1.6fr 1fr 1fr" : colCount === 4 ? "1.6fr 1fr 1fr 1fr" : `1.8fr repeat(${colCount - 1},1fr)`;
+  const header = `<div class="mtbl-row mtbl-header" style="grid-template-columns:${gridCols}">${columns.map((c) => `<span>${c}</span>`).join("")}</div>`;
+  const body = rows
+    .map(
+      (r) =>
+        `<div class="mtbl-row" style="grid-template-columns:${gridCols}">${r.map((cell, ci) => `<span${ci === 2 ? ' class="mtbl-accent"' : ""}>${cell}</span>`).join("")}</div>`
+    )
+    .join("");
+  return `<div class="mtbl">${header}${body}</div>`;
+};
+
+const buildPopulationHealthWidgets = (data) => {
+  const ph = data.populationHealth || {};
+  const risk = ph.riskDistribution || [];
+  const regions = ph.regions || [];
+  const heatmap = ph.cohortHeatmap || {};
+  const equity = ph.equity || [];
+  const cohorts = ph.highRiskCohorts || [];
+
+  return [
+    {
+      label: "Clinical Risk Score — Patient Distribution",
+      type: "echart",
+      mount: (el) => mountRiskHistogram(el, risk)
+    },
+    {
+      label: "Readmission Risk Trend by Region",
+      type: "echart",
+      mount: (el) => mountRegionTrends(el, regions)
+    },
+    {
+      label: "Patients by Condition × Risk Level",
+      type: "echart",
+      mount: (el) => mountCohortHeatmap(el, heatmap)
+    },
+    {
+      label: "Health Equity — Risk & Readmission by Race",
+      type: "echart",
+      mount: (el) => mountEquityBars(el, equity)
+    },
+    {
+      label: "High-Risk Cohorts — Cost & Readmission",
+      type: "html",
+      render: () =>
+        buildMiniTable(
+          ["Cohort", "Members", "Risk", "Readm %", "$/Member"],
+          cohorts.map((c) => [c.cohort, c.members, c.riskScore, `${c.readmission}%`, `$${(c.costPerMember / 1000).toFixed(1)}k`])
+        )
+    },
+    {
+      label: "Avg Clinical Risk Score by Region",
+      type: "echart",
+      mount: (el) => mountRegionMap(el, regions)
+    }
+  ];
+};
+
+const buildCompositeCarousel = (widgets) => {
+  if (!widgets || !widgets.length) return "";
+  const slides = widgets
+    .map((w, i) => {
+      let body;
+      if (w.type === "echart") {
+        body = `<div class="echart-container" data-widget-idx="${i}"></div>`;
+      } else {
+        body = w.render();
+      }
+      return `<div class="composite-slide${i === 0 ? " active" : ""}" data-slide="${i}">
+          <div class="composite-slide-body">${body}</div>
+        </div>`;
+    })
+    .join("");
+  const arrowLeft = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>`;
+  const arrowRight = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>`;
+  return `<div class="composite-carousel" data-total="${widgets.length}">
+    <div class="composite-nav">
+      <span class="composite-label" data-composite-label>${widgets[0].label}</span>
+      <div class="composite-arrows">
+        <button class="composite-arrow" data-composite-prev type="button" aria-label="Previous">${arrowLeft}</button>
+        <span class="composite-counter" data-composite-counter>1 / ${widgets.length}</span>
+        <button class="composite-arrow" data-composite-next type="button" aria-label="Next">${arrowRight}</button>
+      </div>
+    </div>
+    <div class="composite-slides">${slides}</div>
+  </div>`;
+};
+
 const buildDonutListMarkup = (items = [], header = null) => {
   if (!items.length && !header) return "";
   const renderTrend = (trend) => {
@@ -1910,6 +2377,8 @@ const buildCard = (card) => {
     body = buildScatterPlot(card.points || [], card.options || {});
   } else if (card.type === "sankey") {
     body = buildSankey(card.sources || [], card.targets || []);
+  } else if (card.type === "composite") {
+    body = buildCompositeCarousel(card.widgets || []);
   }
 
   let footerData = card.footer || null;
@@ -1938,11 +2407,52 @@ const buildCard = (card) => {
     const canvas = el.querySelector('[data-chart-id]');
     if (canvas) attachChartScrubber(canvas);
   }
+  if (card.type === "composite" && card.widgets && card.widgets.length) {
+    const carousel = el.querySelector(".composite-carousel");
+    if (carousel) {
+      const labels = card.widgets.map((w) => w.label);
+      const widgets = card.widgets;
+      let idx = 0;
+      const total = labels.length;
+      const mounted = new Set();
+
+      const mountSlide = (i) => {
+        if (mounted.has(i)) {
+          const existing = carousel.querySelector(`.echart-container[data-widget-idx="${i}"]`);
+          if (existing) {
+            const inst = echarts.getInstanceByDom(existing);
+            if (inst) inst.resize();
+          }
+          return;
+        }
+        const container = carousel.querySelector(`.echart-container[data-widget-idx="${i}"]`);
+        if (container && widgets[i] && widgets[i].type === "echart" && widgets[i].mount) {
+          widgets[i].mount(container);
+          mounted.add(i);
+        }
+      };
+
+      const update = () => {
+        carousel.querySelectorAll(".composite-slide").forEach((s, si) => s.classList.toggle("active", si === idx));
+        const lbl = carousel.querySelector("[data-composite-label]");
+        const ctr = carousel.querySelector("[data-composite-counter]");
+        if (lbl) lbl.textContent = labels[idx];
+        if (ctr) ctr.textContent = `${idx + 1} / ${total}`;
+        requestAnimationFrame(() => mountSlide(idx));
+      };
+
+      carousel.querySelector("[data-composite-prev]")?.addEventListener("click", () => { idx = (idx - 1 + total) % total; update(); });
+      carousel.querySelector("[data-composite-next]")?.addEventListener("click", () => { idx = (idx + 1) % total; update(); });
+
+      requestAnimationFrame(() => mountSlide(0));
+    }
+  }
   return el;
 };
 
 const renderCards = (cards = []) => {
   if (!dashboardGrid) return;
+  disposeAllEcharts();
   dashboardGrid.innerHTML = "";
   cards.forEach((card) => dashboardGrid.appendChild(buildCard(card)));
 };
@@ -2029,19 +2539,10 @@ const buildExecutiveConfig = (data) => {
     kpis: kpiItems,
     cards: [
       {
-        type: "line",
-        title: "Net Revenue Trend",
+        type: "composite",
+        title: "Population Health & Cohorts",
         wide: true,
-        meta: "6 months",
-        labels: months,
-        series: netRevenue,
-        options: { lineColor: "#2563eb", fillColor: "#2563eb" },
-        legend: [{ type: "primary", label: "Net revenue" }],
-        footer: {
-          title: "Clinical Improvements",
-          body: "Reduced sepsis response time by 18% and improved discharge planning compliance.",
-          cta: "View details"
-        }
+        widgets: buildPopulationHealthWidgets(data)
       },
       {
         type: "donut",
@@ -3653,6 +4154,8 @@ document.addEventListener("click", () => {
 // Ensure a predictable initial state.
 syncModePills();
 setMode("home");
+window.addEventListener("resize", () => echartsInstances.forEach(c => c.resize()));
+
 loadData().then(() => {
   updateNotifyPanel();
   renderSmartAlerts(generateSmartAlerts(dataStore));

@@ -121,5 +121,50 @@
     { "gap": "Annual Wellness Visit", "members": 189, "previousMembers": 210, "trend": "down" },
     { "gap": "Mammography Screening", "members": 87, "previousMembers": 102, "trend": "down" },
     { "gap": "Statin Therapy - ASCVD", "members": 143, "previousMembers": 138, "trend": "up" }
-  ]
+  ],
+  "populationHealth": {
+    "riskDistribution": [
+      { "bucket": "Very Low", "patients": 3847 },
+      { "bucket": "Low", "patients": 2913 },
+      { "bucket": "Moderate", "patients": 1864 },
+      { "bucket": "High", "patients": 927 },
+      { "bucket": "Very High", "patients": 413 }
+    ],
+    "regions": [
+      { "name": "North District", "patients": 2483, "avgRisk": 33.4, "lat": 44.98, "lng": -93.27, "trend": [31, 32, 34, 33, 35, 34, 33, 32, 33, 35, 34, 33] },
+      { "name": "South District", "patients": 1918, "avgRisk": 41.2, "lat": 29.76, "lng": -95.37, "trend": [36, 37, 38, 39, 40, 39, 41, 40, 42, 41, 43, 41] },
+      { "name": "East District", "patients": 2107, "avgRisk": 27.8, "lat": 39.95, "lng": -75.17, "trend": [32, 31, 30, 29, 30, 28, 29, 27, 28, 27, 28, 28] },
+      { "name": "West District", "patients": 1754, "avgRisk": 51.6, "lat": 33.45, "lng": -112.07, "trend": [45, 46, 48, 47, 49, 50, 51, 49, 52, 53, 51, 52] },
+      { "name": "Central", "patients": 1692, "avgRisk": 36.9, "lat": 39.10, "lng": -94.58, "trend": [34, 35, 36, 35, 37, 38, 36, 37, 38, 37, 36, 37] }
+    ],
+    "cohortHeatmap": {
+      "conditions": ["Diabetes", "COPD", "CHF", "CKD", "Hypertension"],
+      "riskLevels": ["Low", "Moderate", "High", "Very High"],
+      "values": [
+        [218, 187, 94, 41],
+        [163, 144, 79, 32],
+        [128, 119, 106, 58],
+        [93, 86, 74, 47],
+        [312, 197, 69, 18]
+      ]
+    },
+    "equity": [
+      { "group": "White", "avgRisk": 31.4, "readmissionRate": 8.4, "edVisitRate": 142 },
+      { "group": "Black", "avgRisk": 44.7, "readmissionRate": 12.1, "edVisitRate": 218 },
+      { "group": "Hispanic", "avgRisk": 38.9, "readmissionRate": 10.8, "edVisitRate": 186 },
+      { "group": "Asian", "avgRisk": 27.6, "readmissionRate": 7.2, "edVisitRate": 124 },
+      { "group": "Native American", "avgRisk": 47.2, "readmissionRate": 13.6, "edVisitRate": 234 },
+      { "group": "Other", "avgRisk": 35.8, "readmissionRate": 9.6, "edVisitRate": 158 }
+    ],
+    "highRiskCohorts": [
+      { "cohort": "Diabetic + CKD", "members": 284, "riskScore": 78, "readmission": 18.2, "costPerMember": 24530 },
+      { "cohort": "CHF + COPD", "members": 196, "riskScore": 82, "readmission": 21.4, "costPerMember": 31180 },
+      { "cohort": "Poly-pharmacy 10+", "members": 312, "riskScore": 71, "readmission": 15.6, "costPerMember": 19840 },
+      { "cohort": "Frail Elderly 80+", "members": 158, "riskScore": 85, "readmission": 24.1, "costPerMember": 28920 },
+      { "cohort": "Behavioral + SUD", "members": 241, "riskScore": 68, "readmission": 19.8, "costPerMember": 22070 },
+      { "cohort": "Post-surgical HF", "members": 127, "riskScore": 76, "readmission": 16.9, "costPerMember": 26740 },
+      { "cohort": "Transplant Recipients", "members": 89, "riskScore": 79, "readmission": 20.3, "costPerMember": 34610 },
+      { "cohort": "Pediatric Complex", "members": 64, "riskScore": 73, "readmission": 14.7, "costPerMember": 27250 }
+    ]
+  }
 }
