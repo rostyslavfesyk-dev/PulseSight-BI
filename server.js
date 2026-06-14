@@ -12,6 +12,120 @@ const chatkitWorkflowId = process.env.OPENAI_CHATKIT_WORKFLOW_ID;
 
 const apiKey = process.env.OPENAI_API_KEY;
 const client = apiKey ? new OpenAI({ apiKey }) : null;
+/* ─── Composite Dashboard Catalog (read by AI router) ──────────────────── */
+const COMPOSITE_CATALOG = [
+  {
+    id: "population_health",
+    description: "Population-level health analytics: geographic risk distribution by region, patient cohort segmentation and risk scoring, condition-risk heatmap (Diabetes/COPD/CHF/CKD/Hypertension by risk level), health equity disparities across demographic groups, care gap tracking, and high-risk patient identification. Best for questions about population risk, demographics, cohort analysis, equity, care gaps, community health patterns."
+  },
+  {
+    id: "ranked_outlier",
+    description: "Facility performance benchmarking and outlier detection: readmission rate rankings across facilities, quality score vs operating margin analysis, multi-metric facility comparison, and payer mix composition by facility. Best for questions about which facilities are best/worst, facility rankings, performance outliers, benchmarking, and comparative facility analysis."
+  },
+  {
+    id: "dialysis_quality",
+    description: "In-center dialysis quality and clinical operations: clinic quality radar profiling, quality KPI scorecards vs targets, hospitalization rate trends, bloodstream and CLABSI infection control trends, vascular access mix (fistula/graft/catheter), missed treatment calendar patterns, facility quality outlier detection, and quality driver waterfall analysis. Best for questions about dialysis quality, infection rates, clinical operations, treatment compliance, vascular access."
+  },
+  {
+    id: "home_dialysis",
+    description: "Home dialysis program performance: regional adoption rates and targets, modality conversion funnel (eligible → referred → trained → active → retained), training capacity utilization by facility, retention trends over time, home vs in-center outcome comparison, and candidate cohort identification. Best for questions about home dialysis adoption, peritoneal dialysis, modality conversion, patient training, home program growth."
+  },
+  {
+    id: "revenue_leakage",
+    description: "Revenue leakage and bad debt risk analysis: bad debt KPIs (rate, amount, per-treatment cost, write-offs, collection rate, denial impact, net collection), regional bad debt distribution, facility-level financial risk ranking, and bad debt trend over time. Best for questions about bad debt, revenue leakage, write-offs, collection problems, financial risk, unpaid claims, delinquent accounts."
+  }
+];
+
+/* ─── AI Composite Router (uses OpenAI to pick the best composite) ─────── */
+async function selectCompositeWithAI(message) {
+  if (!client || aiMode === "mock") {
+    return selectCompositeHeuristic(message);
+  }
+
+  const catalogText = COMPOSITE_CATALOG
+    .map(c => `- ${c.id}: ${c.description}`)
+    .join("\n");
+
+  try {
+    const resp = await client.responses.create({
+      model: "gpt-4o-mini",
+      input: [
+        {
+          role: "system",
+          content:
+            "You are a dashboard routing assistant for a healthcare BI system. " +
+            "Given a user's natural language query, decide which specialized composite dashboard " +
+            "(if any) best answers their question. Return the dashboard id, or null if the query " +
+            "is too general, conversational, or doesn't clearly map to any specific dashboard.\n\n" +
+            "Available composite dashboards:\n" + catalogText
+        },
+        { role: "user", content: message }
+      ],
+      temperature: 0,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "composite_routing",
+          strict: true,
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["composite_id"],
+            properties: {
+              composite_id: {
+                type: ["string", "null"],
+                enum: [
+                  "population_health", "ranked_outlier",
+                  "dialysis_quality", "home_dialysis",
+                  "revenue_leakage", null
+                ]
+              }
+            }
+          }
+        }
+      }
+    });
+
+    const parsed = JSON.parse(resp.output_text);
+    return parsed.composite_id;
+  } catch (e) {
+    console.error("Composite routing AI error, falling back:", e.message);
+    return selectCompositeHeuristic(message);
+  }
+}
+
+/* ─── Heuristic Fallback (mock mode / AI error) ────────────────────────── */
+function selectCompositeHeuristic(message) {
+  const metric = extractQueryMetric(message);
+  const intent = classifyIntent(message);
+  const t = (message || "").toLowerCase();
+
+  const scores = { population_health: 0, ranked_outlier: 0, dialysis_quality: 0, home_dialysis: 0, revenue_leakage: 0 };
+
+  // Direct keyword boost (domain-specific terms the existing classifiers miss)
+  if (/leakage|bad\s*debt|write.?off|uncollect|delinqu|collection\s*rate/.test(t))          scores.revenue_leakage += 3;
+  if (/home\s*dialysis|peritoneal|pd\s*program|modality\s*conv|home\s*program/.test(t))      scores.home_dialysis += 3;
+  if (/dialysis\s*quality|vascular\s*access|clabsi|missed\s*treat|fistula/.test(t))           scores.dialysis_quality += 3;
+  if (/population\s*health|health\s*equity|cohort\s*seg|risk\s*distribut|demograph/.test(t))  scores.population_health += 3;
+  if (/facility\s*rank|facility\s*bench|outlier\s*detect|which\s*facilit/.test(t))            scores.ranked_outlier += 3;
+
+  // Metric relevance (from existing extractQueryMetric)
+  if (metric === "denials" || metric === "cost")      scores.revenue_leakage += 3;
+  if (metric === "margin")                             scores.revenue_leakage += 2;
+  if (metric === "infection")                          scores.dialysis_quality += 3;
+  if (metric === "quality")                            scores.dialysis_quality += 2;
+  if (metric === "hospitalization")                    scores.dialysis_quality += 2;
+  if (metric === "careGaps")                           scores.population_health += 3;
+  if (metric === "readmission")                        { scores.ranked_outlier += 2; scores.dialysis_quality += 1; }
+  if (metric === "capacity")                           scores.ranked_outlier += 2;
+
+  // Intent boost (from existing classifyIntent)
+  if (intent === "rank")                               scores.ranked_outlier += 2;
+
+  const best = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
+  return best[1] >= 3 ? best[0] : null;
+}
+
 const DATA_PATH = path.join(process.cwd(), "public", "data.json");
 let cachedData = null;
 let cachedMtime = 0;
@@ -1114,11 +1228,13 @@ function buildAgentResponse(data, intent, message, context) {
 function buildMockResponse(message, data, preferences, mode) {
   const text = String(message || "").toLowerCase();
 
-  // Layer 7: Agent mode — use analytics engine for data-driven responses
+  // Layer 7: Agent mode — use analytics engine + heuristic composite routing
   if (mode === "agent") {
     const intent = classifyIntent(message);
     const ctx = buildDataContext(data, intent, message);
-    return buildAgentResponse(data, intent, message, ctx);
+    const response = buildAgentResponse(data, intent, message, ctx);
+    response.composite_domain = selectCompositeHeuristic(message);
+    return response;
   }
 
   const isDashboardRequest =
@@ -1307,12 +1423,18 @@ app.post("/api/ai", async (req, res) => {
       });
     }
 
-    // Agent mode always uses analytics engine for data-driven responses
-    // (deterministic, real data, rich KPIs — better than OpenAI for dashboards)
+    // Agent mode: analytics engine + AI composite routing in parallel
     if (mode === "agent") {
+      const routingPromise = selectCompositeWithAI(message);
+
       const intent = classifyIntent(message);
       const ctx = buildDataContext(data, intent, message);
-      return res.json(buildAgentResponse(data, intent, message, ctx));
+      const response = buildAgentResponse(data, intent, message, ctx);
+
+      response.composite_domain = await routingPromise;
+      console.log("[Agent] composite routing:", { query: message, composite_domain: response.composite_domain, intent });
+
+      return res.json(response);
     }
 
     const useMock = aiMode === "mock" || !client;
