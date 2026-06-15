@@ -2990,12 +2990,13 @@ h3,
 
 .chart-dot {
   position: absolute;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: white;
-  border: 1.5px solid;
+  border: 1px solid;
   transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
 }
 
 /* ── Scatter plot ─────────────────────────────── */
@@ -3381,13 +3382,13 @@ h3,
 
 .donut-base {
   fill: none;
-  stroke: #e8edf5;
-  stroke-width: 14;
+  stroke: #eef1f6;
+  stroke-width: 12;
 }
 
 .donut-seg {
   fill: none;
-  stroke-width: 14;
+  stroke-width: 12;
   stroke-linecap: butt;
 }
 
@@ -3560,7 +3561,7 @@ h3,
   top: 0;
   bottom: 0;
   width: 0;
-  border-left: 1px dashed #d4d8e2;
+  border-left: 1px dashed #e2e6ee;
   transform: translateX(-50%);
 }
 
@@ -3569,7 +3570,7 @@ h3,
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   padding: 4px 0 8px;
 }
 
@@ -3599,15 +3600,17 @@ h3,
 }
 
 .hbar-track {
-  height: 12px;
-  background: #eaecf2;
-  border-radius: 3px;
+  height: 7px;
+  background: #eef1f6;
+  border-radius: 4px;
   overflow: hidden;
 }
 
 .hbar-fill {
   height: 100%;
-  border-radius: 2px;
+  border-radius: 4px;
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 3px rgba(37, 99, 235, 0.18);
 }
 
 .hbar-xaxis {
@@ -4479,7 +4482,7 @@ h3,
   display: grid;
   gap: 12px;
   padding: 2px 0;
-  max-width: min(88%, 680px);
+  max-width: min(95%, 960px);
   width: 100%;
 }
 
@@ -4501,6 +4504,61 @@ h3,
   font-size: var(--text-md);
   color: var(--ink);
   line-height: var(--lh-relaxed);
+}
+
+/* ── Agent Rich Answer ─────────────────────────────────── */
+.agent-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(95%, 960px);
+}
+
+.agent-answer-headline {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--ink);
+  line-height: var(--lh-snug);
+}
+
+.agent-answer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: var(--text-md);
+  line-height: var(--lh-relaxed);
+  color: var(--ink);
+}
+
+.agent-answer-body p {
+  margin: 0;
+}
+
+.agent-answer-body strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.agent-answer-context {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-style: italic;
+  padding-top: 4px;
+  border-top: 1px solid rgba(16, 24, 40, 0.06);
+}
+
+.agent-offtopic-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agent-offtopic-hint {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-weight: var(--fw-medium);
 }
 
 .message.ai.clarify {

@@ -1,7 +1,7 @@
 {
   "meta": {
     "system": "PulseSight Health",
-    "period": "FY2026 YTD",
+    "period": "FY2026 (Jul 2025 – Jun 2026)",
     "currency": "USD",
     "timezone": "America/New_York"
   },
@@ -15,79 +15,170 @@
     "previous": { "patientSatisfaction": 4.4 }
   },
   "trends": {
-    "months": ["Aug", "Sep", "Oct", "Nov", "Dec", "Jan"],
-    "netRevenue": [15.2, 17.6, 19.1, 18.7, 21.8, 19.1],
-    "readmissionRate": [12.6, 10.1, 12.0, 9.2, 11.4, 9.0],
-    "averageLosDays": [4.2, 4.1, 4.0, 3.9, 3.9, 3.8],
-    "caseMixIndex": [1.48, 1.5, 1.52, 1.54, 1.55, 1.57]
+    "months": ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"],
+    "netRevenue":              [14.8, 15.2, 17.6, 19.1, 16.4, 21.8, 17.4, 16.2, 19.6, 20.2, 22.1, 18.2],
+    "readmissionRate":         [11.8, 12.6, 10.1,  8.9, 11.4, 14.2, 12.4,  9.8,  8.6, 10.4,  9.5,  9.6],
+    "averageLosDays":          [ 4.6,  4.2,  4.1,  3.8,  4.3,  4.7,  3.8,  3.6,  3.7,  3.9,  3.5,  3.8],
+    "caseMixIndex":            [1.42, 1.48, 1.50, 1.54, 1.46, 1.55, 1.57, 1.62, 1.58, 1.53, 1.59, 1.57],
+    "claimsCleanRate":         [82.1, 84.6, 87.3, 88.0, 85.4, 89.2, 89.8, 91.4, 88.6, 91.2, 91.6, 92.0],
+    "firstPassYield":          [62.8, 66.0, 67.1, 69.4, 64.2, 69.1, 69.8, 72.6, 70.6, 68.8, 71.5, 72.0],
+    "denialRate":              [ 8.2,  7.3,  7.1,  6.4,  7.8,  6.6,  6.5,  5.9,  6.3,  6.8,  6.1,  6.1],
+    "edWaitTimeMinutes":       [  52,   44,   43,   38,   48,   56,   40,   36,   39,   42,   35,   38],
+    "overtimeHours":           [1120, 1080, 1050,  960, 1180, 1340,  990,  910,  980, 1060,  920,  980],
+    "hospitalizationRate":     [13.2, 12.4, 12.9, 11.8, 13.6, 14.1, 12.6, 11.9, 12.7, 13.4, 12.0, 12.8],
+    "bloodstreamInfectionRate":[1.62, 1.48, 1.55, 1.38, 1.72, 1.45, 1.32, 1.18, 1.36, 1.44, 1.22, 1.30],
+    "clabsiRate":              [0.98, 0.88, 0.92, 0.78, 1.04, 0.86, 0.76, 0.72, 0.82, 0.90, 0.74, 0.80],
+    "homeDialysisAdoption":    [18.4, 19.2, 20.2, 20.8, 19.6, 20.8, 21.0, 22.4, 21.4, 20.6, 21.8, 22.1],
+    "homeDialysisRetention":   [68.4, 71.8, 74.1, 76.2, 72.8, 77.0, 78.1, 80.6, 76.4, 80.4, 81.2, 82.0],
+    "badDebtRate":             [ 3.2,  3.5,  3.7,  3.4,  4.2,  3.9,  3.6,  4.4,  4.0,  3.8,  4.3,  4.1],
+    "sepsisResponse":          [82.4, 84.6, 85.2, 87.1, 83.8, 86.4, 86.8, 88.6, 87.4, 85.2, 87.8, 88.0],
+    "patientSatisfaction":     [ 4.1,  4.2,  4.3,  4.5,  4.2,  4.4,  4.5,  4.6,  4.5,  4.4,  4.6,  4.6]
   },
   "payerMix": [
-    { "payer": "Medicare", "share": 42 },
-    { "payer": "Medicaid", "share": 28 },
-    { "payer": "Commercial", "share": 24 },
-    { "payer": "Self Pay", "share": 6 }
+    { "payer": "Medicare",    "share": 42 },
+    { "payer": "Medicaid",    "share": 28 },
+    { "payer": "Commercial",  "share": 24 },
+    { "payer": "Self Pay",    "share": 6 }
   ],
   "serviceLines": [
-    { "service": "Cardiology", "discharges": 2630, "margin": 6.2 },
-    { "service": "Orthopedics", "discharges": 1975, "margin": 5.4 },
-    { "service": "Oncology", "discharges": 1715, "margin": 4.7 },
-    { "service": "General Surgery", "discharges": 1380, "margin": 3.1 },
-    { "service": "Behavioral Health", "discharges": 540, "margin": 2.6 },
-    { "service": "Neurology", "discharges": 890, "margin": 1.8 },
-    { "service": "Pediatrics", "discharges": 1220, "margin": 3.9 },
-    { "service": "Radiology", "discharges": 3100, "margin": 7.1 },
-    { "service": "Emergency", "discharges": 4850, "margin": -2.3 },
-    { "service": "Psychiatry", "discharges": 410, "margin": -0.8 },
-    { "service": "Vascular Surgery", "discharges": 760, "margin": 4.1 },
-    { "service": "Gastroenterology", "discharges": 2210, "margin": 5.9 },
-    { "service": "Urology", "discharges": 1540, "margin": 6.8 },
-    { "service": "Pulmonology", "discharges": 1860, "margin": 2.2 },
-    { "service": "Dermatology", "discharges": 320, "margin": 8.4 },
-    { "service": "Nephrology", "discharges": 670, "margin": -1.4 },
-    { "service": "Endocrinology", "discharges": 490, "margin": 1.1 },
-    { "service": "Rheumatology", "discharges": 280, "margin": 3.6 },
-    { "service": "Hematology", "discharges": 930, "margin": -0.4 },
-    { "service": "Trauma", "discharges": 3740, "margin": -3.1 },
-    { "service": "Neonatology", "discharges": 1100, "margin": 0.9 },
-    { "service": "Ophthalmology", "discharges": 580, "margin": 7.8 }
+    { "service": "Cardiology",         "discharges": 2630, "margin": 6.2 },
+    { "service": "Orthopedics",        "discharges": 1975, "margin": 5.4 },
+    { "service": "Oncology",           "discharges": 1715, "margin": 4.7 },
+    { "service": "General Surgery",    "discharges": 1380, "margin": 3.1 },
+    { "service": "Behavioral Health",  "discharges": 540,  "margin": 2.6 },
+    { "service": "Neurology",          "discharges": 890,  "margin": 1.8 },
+    { "service": "Pediatrics",         "discharges": 1220, "margin": 3.9 },
+    { "service": "Radiology",          "discharges": 3100, "margin": 7.1 },
+    { "service": "Emergency",          "discharges": 4850, "margin": -2.3 },
+    { "service": "Psychiatry",         "discharges": 410,  "margin": -0.8 },
+    { "service": "Vascular Surgery",   "discharges": 760,  "margin": 4.1 },
+    { "service": "Gastroenterology",   "discharges": 2210, "margin": 5.9 },
+    { "service": "Urology",           "discharges": 1540, "margin": 6.8 },
+    { "service": "Pulmonology",        "discharges": 1860, "margin": 2.2 },
+    { "service": "Dermatology",        "discharges": 320,  "margin": 8.4 },
+    { "service": "Nephrology",         "discharges": 670,  "margin": -1.4 },
+    { "service": "Endocrinology",      "discharges": 490,  "margin": 1.1 },
+    { "service": "Rheumatology",       "discharges": 280,  "margin": 3.6 },
+    { "service": "Hematology",         "discharges": 930,  "margin": -0.4 },
+    { "service": "Trauma",             "discharges": 3740, "margin": -3.1 },
+    { "service": "Neonatology",        "discharges": 1100, "margin": 0.9 },
+    { "service": "Ophthalmology",      "discharges": 580,  "margin": 7.8 }
   ],
   "facilities": [
     {
-      "name": "Northview Medical", "capacity": 82, "qualityScore": 92, "margin": 6.4, "readmissionRate": 8.8, "netRevenueMillion": 5.8,
+      "name": "Valley Children's", "capacity": 94, "qualityScore": 96, "margin": 8.4, "readmissionRate": 6.8, "netRevenueMillion": 7.9,
+      "payerMix": [
+        { "payer": "Commercial", "share": 46 },
+        { "payer": "Medicaid",   "share": 30 },
+        { "payer": "Medicare",   "share": 18 },
+        { "payer": "Self Pay",   "share": 6 }
+      ]
+    },
+    {
+      "name": "Northview Medical", "capacity": 82, "qualityScore": 91, "margin": 5.6, "readmissionRate": 8.8, "netRevenueMillion": 5.8,
       "payerMix": [
         { "payer": "Commercial", "share": 48 },
-        { "payer": "Medicare", "share": 44 },
-        { "payer": "Medicaid", "share": 6 },
-        { "payer": "Self Pay", "share": 2 }
+        { "payer": "Medicare",   "share": 44 },
+        { "payer": "Medicaid",   "share": 6 },
+        { "payer": "Self Pay",   "share": 2 }
       ]
     },
     {
-      "name": "Eastwood Memorial", "capacity": 74, "qualityScore": 88, "margin": 4.8, "readmissionRate": 9.7, "netRevenueMillion": 4.4,
+      "name": "Harborline", "capacity": 88, "qualityScore": 89, "margin": -3.8, "readmissionRate": 11.4, "netRevenueMillion": 7.2,
       "payerMix": [
-        { "payer": "Medicare", "share": 28 },
-        { "payer": "Medicaid", "share": 26 },
-        { "payer": "Commercial", "share": 25 },
-        { "payer": "Self Pay", "share": 21 }
-      ]
-    },
-    {
-      "name": "Harborline", "capacity": 90, "qualityScore": 94, "margin": -1.2, "readmissionRate": 10.5, "netRevenueMillion": 7.2,
-      "payerMix": [
-        { "payer": "Medicare", "share": 62 },
-        { "payer": "Medicaid", "share": 20 },
+        { "payer": "Medicare",   "share": 62 },
+        { "payer": "Medicaid",   "share": 20 },
         { "payer": "Commercial", "share": 12 },
-        { "payer": "Self Pay", "share": 6 }
+        { "payer": "Self Pay",   "share": 6 }
       ]
     },
-    { "name": "Summit Rehab", "capacity": 68, "qualityScore": 86, "margin": 3.2, "readmissionRate": 9.1 }
+    {
+      "name": "Lakeside Community", "capacity": 76, "qualityScore": 82, "margin": 2.4, "readmissionRate": 10.1, "netRevenueMillion": 4.8,
+      "payerMix": [
+        { "payer": "Medicare",   "share": 38 },
+        { "payer": "Medicaid",   "share": 30 },
+        { "payer": "Commercial", "share": 22 },
+        { "payer": "Self Pay",   "share": 10 }
+      ]
+    },
+    {
+      "name": "Summit Rehab", "capacity": 64, "qualityScore": 74, "margin": 3.8, "readmissionRate": 12.6, "netRevenueMillion": 3.2,
+      "payerMix": [
+        { "payer": "Medicare",   "share": 52 },
+        { "payer": "Medicaid",   "share": 24 },
+        { "payer": "Commercial", "share": 16 },
+        { "payer": "Self Pay",   "share": 8 }
+      ]
+    },
+    {
+      "name": "Eastwood Memorial", "capacity": 70, "qualityScore": 68, "margin": -1.6, "readmissionRate": 13.9, "netRevenueMillion": 4.4,
+      "payerMix": [
+        { "payer": "Medicare",    "share": 28 },
+        { "payer": "Medicaid",    "share": 26 },
+        { "payer": "Commercial",  "share": 25 },
+        { "payer": "Self Pay",    "share": 21 }
+      ]
+    },
+    {
+      "name": "Metro Behavioral", "capacity": 58, "qualityScore": 62, "margin": -5.4, "readmissionRate": 15.8, "netRevenueMillion": 2.9,
+      "payerMix": [
+        { "payer": "Medicaid",   "share": 42 },
+        { "payer": "Medicare",   "share": 28 },
+        { "payer": "Commercial", "share": 12 },
+        { "payer": "Self Pay",   "share": 18 }
+      ]
+    }
   ],
   "quality": [
-    { "metric": "Sepsis Response < 60m", "value": 88, "target": 90 },
+    { "metric": "Sepsis Response < 60m",        "value": 88, "target": 90 },
     { "metric": "Discharge Planning Compliance", "value": 92, "target": 95 },
-    { "metric": "Falls per 1,000 Patient Days", "value": 3.1, "target": 2.8 },
-    { "metric": "CLABSI Rate", "value": 0.8, "target": 0.6 },
-    { "metric": "Hand Hygiene Compliance", "value": 94, "target": 95 }
+    { "metric": "Falls per 1,000 Patient Days",  "value": 3.1, "target": 2.8 },
+    { "metric": "CLABSI Rate",                   "value": 0.8, "target": 0.6 },
+    { "metric": "Hand Hygiene Compliance",       "value": 94,  "target": 95 }
   ],
+  "qualityDetail": {
+    "accessMix": [
+      { "label": "AV Fistula", "value": 64 },
+      { "label": "AV Graft",   "value": 18 },
+      { "label": "Catheter",   "value": 18 }
+    ],
+    "missedTreatments": [
+      3.2, 2.8, 4.1, 3.5, 2.9, 5.1,
+      3.8, 2.6, 3.4, 4.8, 3.1, 6.2,
+      3.1, 2.5, 3.9, 4.2, 3.0, 5.8,
+      4.4, 3.6, 2.4, 3.3, 4.7, 7.1,
+      3.0, 2.9, 3.7, 5.2, 3.4, 6.5,
+      2.6, 4.0, 3.3, 2.8, 3.6, 5.4,
+      3.8, 2.3, 4.5, 3.1, 2.7, 6.8,
+      9.2, 3.5, 2.9, 4.3, 3.2, 5.6,
+      3.4, 2.6, 3.8, 3.0, 4.1, 5.9,
+      2.7, 3.3, 4.4, 2.5, 3.9, 6.1,
+      3.6, 2.4, 3.2, 4.8, 3.1, 5.3,
+      2.8, 3.7, 4.0, 2.6, 3.5, 6.4,
+      3.3, 2.9, 3.6, 11.4, 4.2, 5.7,
+      2.4, 3.8, 3.1, 2.7, 4.5, 6.9,
+      3.5, 2.2, 4.3, 3.8, 3.0, 5.2,
+      4.1, 3.4, 2.8, 3.6, 4.9, 7.3,
+      2.9, 3.1, 3.5, 4.0, 2.6, 5.8,
+      3.7, 2.5, 4.2, 3.3, 3.8, 6.0,
+      3.0, 4.6, 2.7, 3.4, 3.2, 5.5,
+      8.4, 3.9, 3.1, 2.8, 4.3, 6.7,
+      3.2, 2.7, 3.8, 4.1, 3.5, 5.4,
+      2.6, 3.4, 4.7, 3.0, 2.9, 6.3,
+      3.9, 2.3, 3.1, 3.7, 4.4, 5.1,
+      2.8, 3.6, 4.0, 3.2, 3.3, 6.6,
+      3.4, 2.1, 3.9, 4.5, 2.8, 5.9,
+      3.1, 3.5, 2.6, 3.8, 4.0, 6.2
+    ],
+    "qualityGapDrivers": [
+      { "name": "Sepsis Response",  "value": -1.4 },
+      { "name": "Falls Rate",       "value": -1.1 },
+      { "name": "CLABSI",           "value": -0.9 },
+      { "name": "Hand Hygiene",     "value": -0.8 },
+      { "name": "Discharge Plan",   "value": -0.5 },
+      { "name": "Other",            "value": -0.3 }
+    ]
+  },
   "operations": {
     "edWaitTimeMinutes": 38,
     "bedTurnoverHours": 3.1,
@@ -96,46 +187,46 @@
     "previous": { "edWaitTimeMinutes": 42, "bedTurnoverHours": 3.4, "overtimeHours": 1050 }
   },
   "revenueCycle": {
-    "claimsCleanRate": 42,
+    "claimsCleanRate": 92,
     "daysInAr": 42,
     "firstPassYield": 72,
     "denialRate": 6.1,
     "netCollectionRate": 94,
     "targets": { "daysInAr": 40 },
-    "previous": { "claimsCleanRate": 39, "firstPassYield": 68, "denialRate": 6.8 }
+    "previous": { "claimsCleanRate": 89, "firstPassYield": 68, "denialRate": 6.8 }
   },
   "executiveKpis": {
-    "patientsTreated": { "value": 7120, "previous": 6788, "target": 7000 },
-    "treatmentsCompleted": { "value": 48190, "previous": 46840, "target": 50000 },
-    "clinicsNeedingAttention": { "value": 24, "total": 420, "previous": 18, "target": 15 },
-    "hospitalizationRate": { "value": 12.8, "previous": 12.4, "target": 12 },
-    "bloodstreamInfectionRate": { "value": 1.3, "previous": 1.5, "target": 1.5 },
-    "qipRiskIndex": { "value": 62, "previous": 58, "target": 50 },
-    "homeDialysisAdoption": { "value": 22.1, "previous": 20.6, "target": 25 },
-    "badDebtRate": { "value": 4.1, "previous": 3.8, "target": 3 }
+    "patientsTreated":          { "value": 7120,  "previous": 6788,  "target": 7000 },
+    "treatmentsCompleted":      { "value": 48190, "previous": 46840, "target": 50000 },
+    "clinicsNeedingAttention":  { "value": 24,    "total": 420,      "previous": 18, "target": 15 },
+    "hospitalizationRate":      { "value": 12.8,  "previous": 12.4,  "target": 12 },
+    "bloodstreamInfectionRate": { "value": 1.3,   "previous": 1.5,   "target": 1.5 },
+    "qipRiskIndex":             { "value": 62,    "previous": 58,    "target": 50 },
+    "homeDialysisAdoption":     { "value": 22.1,  "previous": 20.6,  "target": 25 },
+    "badDebtRate":              { "value": 4.1,   "previous": 3.8,   "target": 3 }
   },
   "careGaps": [
-    { "gap": "Diabetes A1C > 9%", "members": 164, "previousMembers": 192, "trend": "down" },
-    { "gap": "Hypertension control", "members": 238, "previousMembers": 241, "trend": "flat" },
-    { "gap": "Colorectal screening", "members": 112, "previousMembers": 96, "trend": "up" },
+    { "gap": "Diabetes A1C > 9%",     "members": 164, "previousMembers": 192, "trend": "down" },
+    { "gap": "Hypertension control",  "members": 238, "previousMembers": 241, "trend": "flat" },
+    { "gap": "Colorectal screening",  "members": 112, "previousMembers": 96,  "trend": "up" },
     { "gap": "Annual Wellness Visit", "members": 189, "previousMembers": 210, "trend": "down" },
-    { "gap": "Mammography Screening", "members": 87, "previousMembers": 102, "trend": "down" },
-    { "gap": "Statin Therapy - ASCVD", "members": 143, "previousMembers": 138, "trend": "up" }
+    { "gap": "Mammography Screening", "members": 87,  "previousMembers": 102, "trend": "down" },
+    { "gap": "Statin Therapy - ASCVD","members": 143, "previousMembers": 138, "trend": "up" }
   ],
   "populationHealth": {
     "riskDistribution": [
-      { "bucket": "Very Low", "patients": 3847 },
-      { "bucket": "Low", "patients": 2913 },
-      { "bucket": "Moderate", "patients": 1864 },
-      { "bucket": "High", "patients": 927 },
+      { "bucket": "Very Low",  "patients": 3847 },
+      { "bucket": "Low",       "patients": 2913 },
+      { "bucket": "Moderate",  "patients": 1864 },
+      { "bucket": "High",      "patients": 927 },
       { "bucket": "Very High", "patients": 413 }
     ],
     "regions": [
       { "name": "North District", "patients": 2483, "avgRisk": 33.4, "lat": 44.98, "lng": -93.27, "trend": [31, 32, 34, 33, 35, 34, 33, 32, 33, 35, 34, 33] },
       { "name": "South District", "patients": 1918, "avgRisk": 41.2, "lat": 29.76, "lng": -95.37, "trend": [36, 37, 38, 39, 40, 39, 41, 40, 42, 41, 43, 41] },
-      { "name": "East District", "patients": 2107, "avgRisk": 27.8, "lat": 39.95, "lng": -75.17, "trend": [32, 31, 30, 29, 30, 28, 29, 27, 28, 27, 28, 28] },
-      { "name": "West District", "patients": 1754, "avgRisk": 51.6, "lat": 33.45, "lng": -112.07, "trend": [45, 46, 48, 47, 49, 50, 51, 49, 52, 53, 51, 52] },
-      { "name": "Central", "patients": 1692, "avgRisk": 36.9, "lat": 39.10, "lng": -94.58, "trend": [34, 35, 36, 35, 37, 38, 36, 37, 38, 37, 36, 37] }
+      { "name": "East District",  "patients": 2107, "avgRisk": 27.8, "lat": 39.95, "lng": -75.17, "trend": [32, 31, 30, 29, 30, 28, 29, 27, 28, 27, 28, 28] },
+      { "name": "West District",  "patients": 1754, "avgRisk": 51.6, "lat": 33.45, "lng": -112.07, "trend": [45, 46, 48, 47, 49, 50, 51, 49, 52, 53, 51, 52] },
+      { "name": "Central",        "patients": 1692, "avgRisk": 36.9, "lat": 39.10, "lng": -94.58, "trend": [34, 35, 36, 35, 37, 38, 36, 37, 38, 37, 36, 37] }
     ],
     "cohortHeatmap": {
       "conditions": ["Diabetes", "COPD", "CHF", "CKD", "Hypertension"],
@@ -149,22 +240,68 @@
       ]
     },
     "equity": [
-      { "group": "White", "avgRisk": 31.4, "readmissionRate": 8.4, "edVisitRate": 142 },
-      { "group": "Black", "avgRisk": 44.7, "readmissionRate": 12.1, "edVisitRate": 218 },
-      { "group": "Hispanic", "avgRisk": 38.9, "readmissionRate": 10.8, "edVisitRate": 186 },
-      { "group": "Asian", "avgRisk": 27.6, "readmissionRate": 7.2, "edVisitRate": 124 },
+      { "group": "White",           "avgRisk": 31.4, "readmissionRate": 8.4,  "edVisitRate": 142 },
+      { "group": "Black",           "avgRisk": 44.7, "readmissionRate": 12.1, "edVisitRate": 218 },
+      { "group": "Hispanic",        "avgRisk": 38.9, "readmissionRate": 10.8, "edVisitRate": 186 },
+      { "group": "Asian",           "avgRisk": 27.6, "readmissionRate": 7.2,  "edVisitRate": 124 },
       { "group": "Native American", "avgRisk": 47.2, "readmissionRate": 13.6, "edVisitRate": 234 },
-      { "group": "Other", "avgRisk": 35.8, "readmissionRate": 9.6, "edVisitRate": 158 }
+      { "group": "Other",           "avgRisk": 35.8, "readmissionRate": 9.6,  "edVisitRate": 158 }
     ],
     "highRiskCohorts": [
-      { "cohort": "Diabetic + CKD", "members": 284, "riskScore": 78, "readmission": 18.2, "costPerMember": 24530 },
-      { "cohort": "CHF + COPD", "members": 196, "riskScore": 82, "readmission": 21.4, "costPerMember": 31180 },
-      { "cohort": "Poly-pharmacy 10+", "members": 312, "riskScore": 71, "readmission": 15.6, "costPerMember": 19840 },
-      { "cohort": "Frail Elderly 80+", "members": 158, "riskScore": 85, "readmission": 24.1, "costPerMember": 28920 },
-      { "cohort": "Behavioral + SUD", "members": 241, "riskScore": 68, "readmission": 19.8, "costPerMember": 22070 },
-      { "cohort": "Post-surgical HF", "members": 127, "riskScore": 76, "readmission": 16.9, "costPerMember": 26740 },
-      { "cohort": "Transplant Recipients", "members": 89, "riskScore": 79, "readmission": 20.3, "costPerMember": 34610 },
-      { "cohort": "Pediatric Complex", "members": 64, "riskScore": 73, "readmission": 14.7, "costPerMember": 27250 }
+      { "cohort": "Diabetic + CKD",       "members": 284, "riskScore": 78, "readmission": 18.2, "costPerMember": 24530 },
+      { "cohort": "CHF + COPD",           "members": 196, "riskScore": 82, "readmission": 21.4, "costPerMember": 31180 },
+      { "cohort": "Poly-pharmacy 10+",    "members": 312, "riskScore": 71, "readmission": 15.6, "costPerMember": 19840 },
+      { "cohort": "Frail Elderly 80+",    "members": 158, "riskScore": 85, "readmission": 24.1, "costPerMember": 28920 },
+      { "cohort": "Behavioral + SUD",     "members": 241, "riskScore": 68, "readmission": 19.8, "costPerMember": 22070 },
+      { "cohort": "Post-surgical HF",     "members": 127, "riskScore": 76, "readmission": 16.9, "costPerMember": 26740 },
+      { "cohort": "Transplant Recipients","members": 89,  "riskScore": 79, "readmission": 20.3, "costPerMember": 34610 },
+      { "cohort": "Pediatric Complex",    "members": 64,  "riskScore": 73, "readmission": 14.7, "costPerMember": 27250 }
+    ],
+    "regionBadDebtRisk": [
+      { "name": "North District", "rate": 3.2, "patients": 2483, "amount": 184200 },
+      { "name": "South District", "rate": 4.6, "patients": 1918, "amount": 216400 },
+      { "name": "East District",  "rate": 2.8, "patients": 2107, "amount": 142600 },
+      { "name": "West District",  "rate": 5.4, "patients": 1754, "amount": 278100 },
+      { "name": "Central",        "rate": 3.8, "patients": 1692, "amount": 168900 }
+    ]
+  },
+  "homeDialysis": {
+    "funnelStages": [
+      { "name": "Eligible Patients",       "value": 9964 },
+      { "name": "Referred for Evaluation", "value": 4185 },
+      { "name": "Completed Training",      "value": 2790 },
+      { "name": "Active Home Dialysis",    "value": 2202 },
+      { "name": "Retained > 6 months",     "value": 1718 }
+    ],
+    "trainingCapacity": [
+      { "name": "Northview Medical",  "slots": 10, "filled": 7 },
+      { "name": "Eastwood Memorial",  "slots": 9,  "filled": 6 },
+      { "name": "Harborline",         "slots": 11, "filled": 8 },
+      { "name": "Summit Rehab",       "slots": 8,  "filled": 6 },
+      { "name": "Lakeside Community", "slots": 9,  "filled": 7 },
+      { "name": "Valley Children's",  "slots": 10, "filled": 5 },
+      { "name": "Metro Behavioral",   "slots": 9,  "filled": 4 }
+    ],
+    "homeVsInCenterOutcomes": [
+      { "metric": "Hospitalization Rate",  "home": 9.4,  "inCenter": 12.8 },
+      { "metric": "Infection Rate",        "home": 0.6,  "inCenter": 1.3 },
+      { "metric": "Patient Satisfaction",  "home": 4.7,  "inCenter": 4.2 },
+      { "metric": "Readmission %",         "home": 7.1,  "inCenter": 9.6 },
+      { "metric": "Treatment Adherence",   "home": 94,   "inCenter": 87 }
+    ],
+    "candidateCohorts": [
+      { "group": "Age < 50, Low Risk",   "count": 312, "conversion": 38 },
+      { "group": "Stable CKD Stage 4",   "count": 248, "conversion": 29 },
+      { "group": "Post-Training Drop",   "count": 87,  "conversion": 12 },
+      { "group": "Rural / Access Gap",   "count": 164, "conversion": 22 },
+      { "group": "Caregiver Available",  "count": 203, "conversion": 34 }
+    ],
+    "regionAdoption": [
+      { "name": "North District", "rate": 25.0, "patients": 621 },
+      { "name": "South District", "rate": 20.8, "patients": 399 },
+      { "name": "East District",  "rate": 26.4, "patients": 556 },
+      { "name": "West District",  "rate": 16.2, "patients": 284 },
+      { "name": "Central",        "rate": 22.8, "patients": 386 }
     ]
   }
 }

@@ -114,6 +114,11 @@ async function selectCompositeWithAI(message) {
             "NOT Readmission Ranking or Quality vs Margin (those are facility-focused)\n" +
             "  * If the query contains '— specifically:', focus widgets tightly on the part after 'specifically'\n" +
             "  * Fewer is better — only include what helps answer the question\n" +
+            "- OFF-TOPIC DETECTION: If the query is NOT related to healthcare, hospitals, clinical operations, " +
+            "revenue cycle, patient care, medical facilities, or health system analytics — return primary: null, " +
+            "supporting: [], clarification: null, relevant_widgets: [], and set the FIRST reasoning item to exactly " +
+            "'OFF_TOPIC: [brief reason]'. Examples of off-topic: general knowledge, history, math, coding, weather, " +
+            "entertainment, politics, personal advice.\n" +
             "- Return 3-4 short reasoning steps (each 6-12 words) showing your thought process\n" +
             "- Write like an analyst thinking out loud, not like a system log. Use plain language.\n\n" +
             "Available composite dashboards:\n" + catalogText
@@ -208,6 +213,23 @@ async function selectCompositeWithAI(message) {
     console.error("Composite routing AI error, falling back:", e.message);
     return { ...selectCompositeHeuristic(message), reasoning: null, clarification: null };
   }
+}
+
+/* ─── Off-Topic Heuristic (fast pre-check before expensive AI calls) ───── */
+function isOffTopicHeuristic(message) {
+  const t = (message || "").toLowerCase();
+  // Healthcare domain keywords — if NONE present, likely off-topic
+  const healthcareKeywords = /hospital|patient|readmis|revenue|facilit|service.?line|quality|margin|discharg|claim|payer|cohort|care.?gap|dialysis|population|health|clinical|kpi|metric|cost|bed|nurs|doctor|treat|medicat|surgery|infect|mortal|icu|emergency|pharma|diagnos|insur|medic|denial|bad.?debt|collection|ar\s|a\/r|reimburse|staffing|capacity|los\b|length.?of.?stay|equity|risk.?score|composite/;
+  if (healthcareKeywords.test(t)) return false;
+
+  // General knowledge patterns — strong off-topic signals
+  const offTopicPatterns = /^(who|what|when|where|how|why)\s+(is|was|are|were|did|does|do|has|had|have|will|would|can|could|should)\s/;
+  const triviaPatterns = /capital\s+of|president|born\s+in|died|invented|discovered|created|founded|population\s+of|weather|recipe|movie|song|book|game|sport|play|cook|travel|code|program|python|javascript/;
+
+  if (offTopicPatterns.test(t) && !healthcareKeywords.test(t)) return true;
+  if (triviaPatterns.test(t)) return true;
+
+  return false;
 }
 
 /* ─── Heuristic Fallback (mock mode / AI error) ────────────────────────── */
@@ -1154,6 +1176,7 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
   let kpiStrip = [];
   let widgets = [];
   let answerText = "";
+  let answerRich = null;
 
   switch (intent) {
     case "rank": {
@@ -1183,7 +1206,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
           // Enriched ranked table
           { type: "table", title: `Top ${topN} High-Risk Cohorts — Outlier Review`, data: makeData({ columns: ["Cohort", "Members", "Risk Score", "Readmission", "Cost/Member", "Primary Driver", "Recommended Action"], rows: ranked.map(c => [c.cohort, c.members, c.riskScore, `${c.readmission}%`, fmtDollar(c.costPerMember), inferDriver(c), inferAction(c)]) }) }
         ];
-        answerText = `Identified ${ranked.length} high-risk cohorts. ${worst.cohort} has the highest readmission rate at ${worst.readmission}% with ${fmtDollar(worst.costPerMember)} cost per member.`;
+        answerText = `Analyzed ${total} patient cohorts and surfaced the top ${ranked.length} by composite risk. ${worst.cohort} stands out with ${worst.readmission}% readmission and ${fmtDollar(worst.costPerMember)} cost per member — well above the system average of ${fmtPct(avgReadm)} readmission and ${fmtDollar(avgCost)} per member. ${ranked.length > 2 ? `The bottom chart and scatter plot show how risk scores correlate with readmission rates across cohorts — ` : ""}consider targeted care management for the highest-risk groups to reduce avoidable readmissions.`;
+        answerRich = {
+          headline: `${ranked.length} high-risk cohorts identified`,
+          findings: [
+            { label: "Highest Risk", text: `${worst.cohort} — ${worst.readmission}% readmission, ${fmtDollar(worst.costPerMember)}/member`, status: "red" },
+            { label: "System Average", text: `Avg readmission ${fmtPct(avgReadm)} across ${ranked.length} cohorts`, status: avgReadm > 15 ? "red" : "yellow" },
+            { label: "Cost Impact", text: `Avg cost/member ${fmtDollar(avgCost)}, range to ${fmtDollar(worst.costPerMember)}`, status: avgCost > 25000 ? "red" : "yellow" }
+          ],
+          context: `Top ${topN} of ${total} cohorts shown, ranked by composite risk score.`
+        };
       } else if (isCareGaps) {
         const worseningCount = ranked.filter(g => g.trend === "up").length;
         const improvingCount = ranked.filter(g => g.trend === "down").length;
@@ -1200,7 +1232,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
           { type: "line", title: "Member Count Change", data: makeData({ labels: ranked.map(g => g.gap), series: ranked.map(g => g.members ?? 0) }) },
           { type: "table", title: "Care Gap Outlier Details", data: makeData({ columns: ["Gap", "Members", "Previous", "Change", "Trend", "Primary Driver", "Recommended Action"], rows: ranked.map(g => { const change = (g.members ?? 0) - (g.previousMembers ?? g.members ?? 0); return [g.gap, g.members, g.previousMembers ?? "—", changePfx(change), g.trend, g.trend === "up" ? "Screening compliance gap" : "Outreach program impact", g.trend === "up" ? "Expand outreach campaign" : "Continue current protocol"]; }) }) }
         ];
-        answerText = `Showing ${ranked.length} care gaps. ${worseningCount} are worsening, ${improvingCount} improving. ${ranked[0]?.gap} affects the most members (${ranked[0]?.members}).`;
+        answerText = `Tracking ${ranked.length} care gaps affecting ${fmtNum(totalMembers)} members total. ${worseningCount > 0 ? `${worseningCount} gap${worseningCount !== 1 ? "s are" : " is"} trending worse — ${ranked.filter(g => g.trend === "up").map(g => g.gap).slice(0, 2).join(" and ")} should be prioritized for outreach.` : "No gaps are currently worsening."} ${improvingCount > 0 ? `${improvingCount} gap${improvingCount !== 1 ? "s are" : " is"} improving, suggesting current interventions are working.` : ""} ${ranked[0]?.gap} has the largest affected population at ${fmtNum(ranked[0]?.members)} members. The charts below break down gap severity and member distribution.`;
+        answerRich = {
+          headline: `${ranked.length} care gaps tracked — ${worseningCount} worsening`,
+          findings: [
+            { label: "Most Affected", text: `${ranked[0]?.gap} — ${ranked[0]?.members} members`, status: "red" },
+            { label: "Worsening", text: `${worseningCount} gaps trending up`, status: worseningCount > 0 ? "red" : "green" },
+            { label: "Improving", text: `${improvingCount} gaps trending down`, status: improvingCount > 0 ? "green" : "yellow" }
+          ],
+          context: `${totalMembers} total members affected across ${total} care gaps.`
+        };
       } else if (isServiceLines) {
         const avgMargin = Math.round(ranked.reduce((s, r) => s + (r.margin ?? 0), 0) / (ranked.length || 1) * 10) / 10;
         const totalDischarges = ranked.reduce((s, r) => s + (r.discharges ?? 0), 0);
@@ -1217,7 +1258,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
           { type: "donut", title: "Discharge Mix", data: makeData({ segments: ranked.slice(0, 6).map(s => ({ label: s.service, value: s.discharges ?? 0, color: null })) }) },
           { type: "table", title: "Service Line Outlier Review", data: makeData({ columns: ["Service Line", "Discharges", "Margin", "Volume Share", "Primary Driver", "Recommended Action"], rows: ranked.map(s => { const share = Math.round((s.discharges ?? 0) / (totalDischarges || 1) * 1000) / 10; return [s.service, fmtNum(s.discharges), `${s.margin}%`, `${share}%`, s.margin < 0 ? "High cost structure" : s.margin > 5 ? "Strong payer mix" : "Volume-driven", s.margin < 0 ? "Review cost allocation" : s.margin > 5 ? "Expand capacity" : "Optimize throughput"]; }) }) }
         ];
-        answerText = `Ranked ${ranked.length} service lines. ${negativeCount} have negative margins. ${ranked[0]?.service} has the lowest at ${ranked[0]?.margin}%.`;
+        answerText = `Ranked ${ranked.length} of ${total} service lines by operating margin. ${negativeCount > 0 ? `${negativeCount} line${negativeCount !== 1 ? "s are" : " is"} operating at a loss — ${ranked.filter(r => r.margin < 0).slice(0, 2).map(r => r.service).join(" and ")} ${negativeCount > 2 ? "among others" : ""} need cost structure review.` : "All lines are margin-positive."} System average margin is ${fmtPct(avgMargin)} across ${fmtNum(totalDischarges)} total discharges. ${ranked[ranked.length - 1]?.margin > 5 ? `${ranked[ranked.length - 1]?.service} leads at ${ranked[ranked.length - 1]?.margin}% — a potential expansion opportunity.` : ""} The treemap below shows volume distribution to help weigh margin against scale.`;
+        answerRich = {
+          headline: `${ranked.length} service lines ranked — ${negativeCount} with negative margins`,
+          findings: [
+            { label: "Lowest Margin", text: `${ranked[0]?.service} at ${ranked[0]?.margin}%`, status: "red" },
+            { label: "System Average", text: `Avg margin ${fmtPct(avgMargin)} across ${ranked.length} lines`, status: avgMargin < 0 ? "red" : avgMargin < 3 ? "yellow" : "green" },
+            { label: "Volume", text: `${fmtNum(totalDischarges)} total discharges`, status: "yellow" }
+          ],
+          context: `${total} service lines total. Margin = (revenue − cost) / revenue.`
+        };
       } else {
         // Facility ranking (default)
         const scores = context.facilityScores || [];
@@ -1242,7 +1292,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
           // Enriched outlier table
           { type: "table", title: "Facility Outlier Review", data: makeData({ columns: ["Facility", "Region", "Capacity", "Quality", "Readmission", "Margin", "Primary Driver", "Recommended Action"], rows: scores.map((f, i) => [f.name, regionNames[i % regionNames.length], fmtPct(f.capacity), f.quality, fmtPct(f.readmissionRate), `${f.margin}%`, inferDriver(f), inferAction(f)]) }) }
         ];
-        answerText = `Ranked ${scores.length} facilities by composite clinical score. ${worst.name} scores lowest at ${worst.composite} and may need review. ${best.name} leads at ${best.composite}.`;
+        answerText = `Ranked ${scores.length} facilities by a composite score combining quality, safety, and readmission metrics. ${worst.name} scores lowest at ${worst.composite} — ${inferDriver(worst).toLowerCase()} — and should be prioritized for review. ${best.name} leads the system at ${best.composite}. ${belowThreshold > 0 ? `${belowThreshold} of ${facilities.length} facilities fall below the 90-point threshold (avg composite: ${avgScore}), suggesting a system-wide quality improvement opportunity.` : `All facilities are above the 90-point threshold — strong overall performance.`} The scatter plot below maps quality against margin to identify where operational efficiency may be lagging.`;
+        answerRich = {
+          headline: `${scores.length} facilities ranked by composite clinical score`,
+          findings: [
+            { label: "Needs Review", text: `${worst.name} scores lowest at ${worst.composite} — ${inferDriver(worst).toLowerCase()}`, status: "red" },
+            { label: "Top Performer", text: `${best.name} leads at ${best.composite}`, status: "green" },
+            { label: "Below Threshold", text: `${belowThreshold} of ${facilities.length} facilities score below 90`, status: belowThreshold > 2 ? "red" : "yellow" }
+          ],
+          context: `Composite = quality + safety + readmission weighted score. ${facilities.length} facilities total.`
+        };
       }
       break;
     }
@@ -1278,7 +1337,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
         // Enriched investigation table
         { type: "table", title: "Root Cause Analysis — Cohort Detail", data: makeData({ columns: ["Cohort", "Members", "Risk Score", "Readmission", "Cost/Member", "Δ Impact", "Primary Driver", "Recommended Action"], rows: cohortAnalysis.slice(0, 8).map(c => [c.cohort, fmtNum(c.members ?? 0), c.riskScore, `${c.readmission}%`, fmtDollar(c.costPerMember), c.readmission > 20 ? "High" : c.readmission > 15 ? "Medium" : "Low", inferDriver(c), inferAction(c)]) }) }
       ];
-      answerText = `Readmission rate is ${latestReadm}% (${readmChange > 0 ? "up" : "down"} ${Math.abs(readmChange)}% over period). ${topCohort.cohort} is the primary driver at ${topCohort.readmission ?? 0}% readmission.`;
+      answerText = `Current readmission rate sits at ${fmtPct(latestReadm)}, ${latestReadm > targetReadm ? `above the ${fmtPct(targetReadm)} target` : `within the ${fmtPct(targetReadm)} target`} — ${readmChange > 0 ? `up ${changePfx(readmChange)}%` : `down ${Math.abs(readmChange)}%`} over ${(trendData.months || months).length} months. Root cause analysis across ${cohortAnalysis.length} cohorts points to ${topCohort.cohort} as the primary driver at ${topCohort.readmission ?? 0}% readmission rate. ${qualityGaps.length > 0 ? `${qualityGaps.length} quality gap${qualityGaps.length !== 1 ? "s were" : " was"} identified${qualityGaps.length ? " (" + qualityGaps.slice(0, 2).map(q => q.metric).join(", ") + ")" : ""} that may be contributing.` : "No quality gaps were flagged."} The trend line and cohort breakdown below show where to focus intervention efforts.`;
+      answerRich = {
+        headline: `Readmission at ${fmtPct(latestReadm)} — ${readmChange > 0 ? "trending up" : "improving"} over period`,
+        findings: [
+          { label: "Primary Driver", text: `${topCohort.cohort} — ${topCohort.readmission ?? 0}% readmission rate`, status: (topCohort.readmission ?? 0) > 20 ? "red" : "yellow" },
+          { label: "Trend", text: `${changePfx(readmChange)}% over ${(trendData.months || months).length} months`, status: readmChange > 0 ? "red" : "green" },
+          { label: "Quality Gaps", text: `${qualityGaps.length} gap${qualityGaps.length !== 1 ? "s" : ""} identified${qualityGaps.length ? ": " + qualityGaps.slice(0, 2).map(q => q.metric).join(", ") : ""}`, status: qualityGaps.length > 2 ? "red" : qualityGaps.length > 0 ? "yellow" : "green" }
+        ],
+        context: `Root cause analysis across ${cohortAnalysis.length} cohorts. Target readmission < ${targetReadm}%.`
+      };
       break;
     }
 
@@ -1314,7 +1382,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
         { type: "line", title: "System Readmission Trend", data: makeData({ labels: months, series: trends.readmissionRate || [] }) },
         { type: "table", title: `Head-to-Head Comparison`, data: makeData({ columns: ["Metric", aName, bName, "Delta"], rows: compRows }) }
       ];
-      answerText = `Comparing ${aName} and ${bName}. ${aMargin > bMargin ? aName : bName} leads with ${Math.max(aMargin, bMargin)}% margin (delta: ${changePfx(delta)}%).`;
+      answerText = `Head-to-head comparison of ${aName} and ${bName} across ${compRows.length} metrics. ${aMargin > bMargin ? aName : bName} leads on margin at ${fmtPct(Math.max(aMargin, bMargin))} vs ${fmtPct(Math.min(aMargin, bMargin))} — a ${Math.abs(delta)}% gap.${a.discharges != null && b.discharges != null ? ` On volume, ${(a.discharges ?? 0) > (b.discharges ?? 0) ? aName : bName} handles more discharges (${fmtNum(Math.max(a.discharges ?? 0, b.discharges ?? 0))} vs ${fmtNum(Math.min(a.discharges ?? 0, b.discharges ?? 0))}).` : ""}${a.readmissionRate != null ? ` Readmission rates: ${aName} at ${fmtPct(a.readmissionRate)} vs ${bName} at ${fmtPct(b.readmissionRate ?? 0)}.` : ""} The table below breaks down each metric side-by-side.`;
+      answerRich = {
+        headline: `${aName} vs ${bName} — ${Math.abs(delta)}% margin gap`,
+        findings: [
+          { label: aName, text: `Margin ${fmtPct(aMargin)}${a.discharges ? ", " + fmtNum(a.discharges) + " discharges" : ""}`, status: aMargin > 3 ? "green" : aMargin > 0 ? "yellow" : "red" },
+          { label: bName, text: `Margin ${fmtPct(bMargin)}${b.discharges ? ", " + fmtNum(b.discharges) + " discharges" : ""}`, status: bMargin > 3 ? "green" : bMargin > 0 ? "yellow" : "red" },
+          { label: "Gap", text: `${aMargin > bMargin ? aName : bName} leads by ${Math.abs(delta)}%`, status: Math.abs(delta) > 3 ? "red" : "yellow" }
+        ],
+        context: `Head-to-head comparison on ${compRows.length} metrics. Category: ${ad.compareType || "general"}.`
+      };
       break;
     }
 
@@ -1350,7 +1427,16 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
         ] }) }
       ];
 
-      answerText = `Readmission ${readmDelta.change > 0 ? "increased" : "decreased"} ${Math.abs(readmDelta.change ?? 0)}% over ${trendMonths.length} months. Revenue at $${(revDelta.latest ?? 0).toFixed(1)}M (${changePfx(revDelta.changePct ?? 0)}%).`;
+      answerText = `Over the past ${trendMonths.length} months (${trendMonths[0] || "start"} – ${trendMonths[trendMonths.length - 1] || "latest"}), the key trends are: readmission ${readmDelta.change > 0 ? "rose" : "fell"} by ${Math.abs(readmDelta.change ?? 0)}% to ${fmtPct(readmDelta.latest ?? 0)} ${(readmDelta.latest ?? 0) <= targetReadm ? "(on target)" : `(above ${fmtPct(targetReadm)} target)`}. Net revenue is at $${(revDelta.latest ?? 0).toFixed(1)}M, ${(revDelta.changePct ?? 0) > 0 ? "up" : "down"} ${Math.abs(revDelta.changePct ?? 0)}% over the period. Average length of stay sits at ${(losDelta.latest ?? 0).toFixed(1)} days${(losDelta.latest ?? 5) <= 4 ? " (within target)" : " (above 4.0 target)"}. The charts below let you drill into each metric's trajectory and spot inflection points.`;
+      answerRich = {
+        headline: `${trendMonths.length}-month trends — revenue ${(revDelta.changePct ?? 0) > 0 ? "growing" : "declining"}`,
+        findings: [
+          { label: "Readmission", text: `${fmtPct(readmDelta.latest ?? 0)} (${changePfx(readmDelta.change ?? 0)}%)`, status: (readmDelta.latest ?? 0) > targetReadm ? "red" : "green" },
+          { label: "Revenue", text: `$${(revDelta.latest ?? 0).toFixed(1)}M (${changePfx(revDelta.changePct ?? 0)}%)`, status: (revDelta.latest ?? 0) > 18 ? "green" : "yellow" },
+          { label: "Avg LOS", text: `${(losDelta.latest ?? 0).toFixed(1)} days (${changePfx(losDelta.change ?? 0)})`, status: (losDelta.latest ?? 5) <= 4 ? "green" : "yellow" }
+        ],
+        context: `Period: ${trendMonths[0] || "start"} — ${trendMonths[trendMonths.length - 1] || "latest"}. ${trendMonths.length} data points.`
+      };
       break;
     }
 
@@ -1402,7 +1488,19 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
       ];
 
       const alertCount = topAlerts.length + gapsW.length;
-      answerText = `${alertCount} metric${alertCount !== 1 ? "s" : ""} need attention. ${worstF.name ? `${worstF.name} scores lowest (${worstF.composite}).` : ""} Top opportunity: ${opps[0]?.service || "—"} at ${opps[0]?.margin ?? 0}% margin.`;
+      answerText = `Across ${facilities.length} facilities and ${serviceLines.length} service lines, ${alertCount} metric${alertCount !== 1 ? "s" : ""} need executive attention. ${worstF.name ? `${worstF.name} has the lowest composite score at ${worstF.composite} and should be prioritized for review. ` : ""}Key system metrics: readmission at ${fmtPct(km.readmissionRate ?? 0)}${(km.readmissionRate ?? 0) <= targetReadm ? " (on target)" : ` (above ${targetReadm}% target)`}, operating margin ${fmtPct(km.operatingMargin ?? 0)}, LOS ${km.avgLos ?? 0} days. ${opps[0] ? `${opps[0].service} stands out as the top margin opportunity at ${opps[0].margin}%.` : ""}${gapsW.length > 0 ? ` ${gapsW.length} care gap${gapsW.length !== 1 ? "s are" : " is"} trending worse — worth immediate review.` : ""} The dashboard below surfaces the action items and trends driving these numbers.`;
+      {
+        const richFindings = [];
+        if (worstF.name) richFindings.push({ label: "Weakest Facility", text: `${worstF.name} — composite score ${worstF.composite}`, status: "red" });
+        if (opps[0]) richFindings.push({ label: "Top Opportunity", text: `${opps[0].service} at ${opps[0].margin}% margin`, status: "green" });
+        if (gapsW.length) richFindings.push({ label: "Care Gaps", text: `${gapsW.length} worsening gap${gapsW.length !== 1 ? "s" : ""}`, status: "red" });
+        richFindings.push({ label: "Key Metrics", text: `Readmission ${fmtPct(km.readmissionRate ?? 0)}, margin ${fmtPct(km.operatingMargin ?? 0)}, LOS ${km.avgLos ?? 0}d`, status: (km.readmissionRate ?? 0) > targetReadm ? "yellow" : "green" });
+        answerRich = {
+          headline: `${alertCount} metric${alertCount !== 1 ? "s" : ""} flagged for executive attention`,
+          findings: richFindings,
+          context: `Executive summary across ${facilities.length} facilities, ${serviceLines.length} service lines.`
+        };
+      }
       break;
     }
   }
@@ -1411,6 +1509,7 @@ function buildAgentResponse(data, intent, message, context, options = {}) {
     kind: "both",
     message: `Agent analysis (${intent})`,
     answer_text: answerText,
+    answer_rich: answerRich,
     widgets: options.skipWidgets ? [] : sanitizeWidgets(widgets),
     dashboard_mode: null,
     agent_kpis: kpiStrip
@@ -1621,6 +1720,20 @@ app.post("/api/ai", async (req, res) => {
 
     // Agent mode: analytics engine + AI composite routing in parallel
     if (mode === "agent") {
+      // Off-topic guardrail: fast heuristic check before expensive AI calls
+      const alreadyClarified = message.includes(" — specifically:");
+      if (isOffTopicHeuristic(message) && !alreadyClarified) {
+        return res.json({
+          kind: "off_topic",
+          message: "I'm a healthcare analytics assistant — I work with clinical, financial, and operational data for your health system.",
+          suggestions: [
+            "Show me readmission trends",
+            "Rank facilities by quality",
+            "Revenue cycle overview"
+          ]
+        });
+      }
+
       const routingPromise = selectCompositeWithAI(message);
 
       const intent = classifyIntent(message);
@@ -1629,8 +1742,23 @@ app.post("/api/ai", async (req, res) => {
 
       const routing = await routingPromise;
 
+      // AI-driven off-topic detection (from reasoning marker)
+      const aiOffTopic = routing.reasoning?.[0]?.startsWith("OFF_TOPIC:");
+      if (aiOffTopic) {
+        return res.json({
+          kind: "off_topic",
+          message: "I'm a healthcare analytics assistant — I work with clinical, financial, and operational data for your health system.",
+          suggestions: [
+            "Show me readmission trends",
+            "Rank facilities by quality",
+            "Revenue cycle overview"
+          ]
+        });
+      }
+
       // AI-driven clarification: return early so the frontend can show options
-      if (routing.clarification) {
+      // But never re-clarify if the user already answered a previous clarification
+      if (routing.clarification && !alreadyClarified) {
         return res.json({
           kind: "clarification",
           clarification: routing.clarification,
@@ -1638,13 +1766,56 @@ app.post("/api/ai", async (req, res) => {
         });
       }
 
-      response.composite_domain = routing.primary;
-      response.supporting_composites = routing.supporting || [];
-      response.relevant_widgets = routing.relevant_widgets || [];
+      // If clarification was suppressed, fall back to heuristic routing
+      const effectiveRouting = (routing.clarification && alreadyClarified)
+        ? { ...selectCompositeHeuristic(message), reasoning: routing.reasoning }
+        : routing;
+
+      response.composite_domain = effectiveRouting.primary;
+      response.supporting_composites = effectiveRouting.supporting || [];
+      response.relevant_widgets = effectiveRouting.relevant_widgets || [];
 
       // AI-generated reasoning or data-driven fallback
-      response.reasoning = routing.reasoning || buildHeuristicReasoning(message, intent, ctx, response.composite_domain);
+      response.reasoning = effectiveRouting.reasoning || buildHeuristicReasoning(message, intent, ctx, response.composite_domain);
       console.log("[Agent] composite routing:", { query: message, primary: response.composite_domain, supporting: response.supporting_composites, relevant_widgets: response.relevant_widgets, intent });
+
+      // AI-generated analytical summary (replaces hardcoded template)
+      if (client && aiMode !== "mock") {
+        try {
+          const summaryResp = await client.responses.create({
+            model: "gpt-4o-mini",
+            input: [
+              {
+                role: "system",
+                content:
+                  "You are a healthcare BI analyst writing a brief for a hospital executive. " +
+                  "Write 3–5 sentences that analyze the data, highlight what matters most, and point out what to look at on the dashboard below. " +
+                  "Be specific with numbers from the provided data — never invent figures. " +
+                  "Use **bold** (double asterisks) to highlight key numbers, metric names, and facility/service names — typically 3–6 bold spans per response. " +
+                  "Break the text into 2–3 short paragraphs using blank lines between them. Each paragraph should be 1–2 sentences. " +
+                  "Do not use bullet points, numbered lists, headings, or any other markdown besides **bold**. " +
+                  "Do not start with 'I' or 'Here is'. Write in a confident, direct analytical tone."
+              },
+              {
+                role: "user",
+                content:
+                  `User asked: "${message}"\n\n` +
+                  `Analysis type: ${intent}\n` +
+                  `Headline: ${response.answer_rich?.headline || ""}\n` +
+                  `Data summary: ${response.answer_text}\n` +
+                  `Context: ${response.answer_rich?.context || ""}\n` +
+                  `Key findings: ${JSON.stringify(response.answer_rich?.findings || [])}`
+              }
+            ],
+            temperature: 0.4,
+            max_output_tokens: 300
+          });
+          const aiSummary = summaryResp.output_text?.trim();
+          if (aiSummary) response.answer_text = aiSummary;
+        } catch (e) {
+          console.log("[Agent] Summary AI call failed, using template fallback:", e.message);
+        }
+      }
 
       return res.json(response);
     }

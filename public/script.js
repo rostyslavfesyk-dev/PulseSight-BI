@@ -871,7 +871,7 @@ const buildNotifyChart = (labels = [], series = []) => {
   // Vertical grid lines at each data point
   const vGridLines = rawValues.map((_, i) => {
     const x = scaleX(i).toFixed(1);
-    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eaecf0" stroke-width="1" />`;
+    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eef1f6" stroke-width="0.75" />`;
   }).join('');
 
   // Average line
@@ -1410,12 +1410,12 @@ const buildLineSvg = (labels, series, options = {}) => {
     const val = max - (range / (gridCount - 1)) * i;
     const y = scaleY(val).toFixed(1);
     const pct = (scaleY(val) / svgH * 100).toFixed(1);
-    gridSvgLines.push(`<line x1="0" y1="${y}" x2="${svgW}" y2="${y}" stroke="#eaecf0" stroke-width="1" />`);
+    gridSvgLines.push(`<line x1="0" y1="${y}" x2="${svgW}" y2="${y}" stroke="#eef1f6" stroke-width="0.75" />`);
     yLabelItems.push(`<span style="top:${pct}%">${yFormatter(val)}</span>`);
   }
   const vGridLines = originalPositions.map(pos => {
     const x = scaleX(pos).toFixed(1);
-    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eaecf0" stroke-width="1" />`;
+    return `<line x1="${x}" y1="0" x2="${x}" y2="${svgH}" stroke="#eef1f6" stroke-width="0.75" />`;
   }).join('');
 
   // HTML dots layered over SVG — perfect circles unaffected by preserveAspectRatio="none"
@@ -1452,14 +1452,14 @@ const buildLineSvg = (labels, series, options = {}) => {
           <svg viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none" aria-label="Line chart">
             <defs>
               <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="${fillColor}" stop-opacity="0.1" />
-                <stop offset="100%" stop-color="${fillColor}" stop-opacity="0" />
+                <stop offset="0%" stop-color="${fillColor}" stop-opacity="0.08" />
+                <stop offset="100%" stop-color="${fillColor}" stop-opacity="0.01" />
               </linearGradient>
             </defs>
             ${gridSvgLines.join('')}
             ${vGridLines}
             <path d="${areaPath}" fill="url(#${gradId})" />
-            <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="${linePath}" fill="none" stroke="${lineColor}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
             ${targetPath}
           </svg>
           <div class="chart-dots-layer">${dotsHtml}</div>
@@ -1479,8 +1479,8 @@ const buildBarChart = (labels = [], series = [], options = {}) => {
   const max = Math.max(...vals, 1);
   const formatter = options.valueFormatter || ((v) => `${v}${options.suffix || ""}`);
 
-  // Single muted accent color for all bars
-  const palette = ["var(--accent)"];
+  // Gradient fills for a professional data-viz look
+  const palette = ["linear-gradient(90deg, var(--accent) 0%, #60a5fa 100%)"];
 
   // Vertical grid lines at 25%, 50%, 75% of track width
   const gridLines = [25, 50, 75, 100].map(p =>
@@ -1523,11 +1523,11 @@ const buildBarChart = (labels = [], series = [], options = {}) => {
 
 const buildDonut = (segments = [], totalLabel = "", centerLabel = "discharges") => {
   const r = 68;
-  const sw = 14; // ring stroke width
+  const sw = 12; // ring stroke width
   const circumference = 2 * Math.PI * r;
   let offset = 0;
   // Match legend dot colors: primary, secondary, accent, neutral
-  const colors = ["var(--accent)", "#60a5fa", "var(--warm)", "#94a3b8"];
+  const colors = ["var(--accent)", "#60a5fa", "#6366f1", "#94a3b8"];
   const segs = [];
   const dividers = [];
 
@@ -2108,7 +2108,7 @@ const mountCohortHeatmap = (el, heatmap) => {
 const mountRegionTrends = (el, regions) => {
   if (!regions || !regions.length) return;
   const months = ["Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan"];
-  const palette = ["#3b82f6", "#ef4444", "#22c55e", "#f59e0b", "#8b5cf6"];
+  const palette = multiSeriesPalette.slice(0, 5);
   const chart = echarts.init(el, null, { renderer: "svg" });
   chart.setOption({
     tooltip: { trigger: "axis" },
@@ -2242,7 +2242,10 @@ const buildMiniTable = (columns, rows) => {
 
 /* ═══ Generic ECharts mount helpers (reusable across all dashboards) ═══ */
 
-const echartPalette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1", "#f97316"];
+/* Monochrome palette — for donuts, treemaps where shades are enough */
+const echartPalette = ["#3b82f6", "#60a5fa", "#6366f1", "#0ea5e9", "#818cf8", "#38bdf8", "#93c5fd", "#475569", "#64748b", "#94a3b8"];
+/* Distinct palette — for multi-series: radar, stacked bars, multi-line */
+const multiSeriesPalette = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b", "#64748b", "#ef4444", "#0ea5e9"];
 
 const mountEBar = (el, labels, values, opts = {}) => {
   if (!labels || !labels.length) return;
@@ -2251,7 +2254,7 @@ const mountEBar = (el, labels, values, opts = {}) => {
   if (sorted) data = [...data].sort((a, b) => a.value - b.value);
   const defaultColor = (v, i) => {
     if (colorFn) return colorFn(v, i);
-    return echartPalette[i % echartPalette.length];
+    return "#3b82f6";
   };
   const chart = echarts.init(el, null, { renderer: "svg" });
   const catAxis = { type: "category", data: data.map(d => d.label), axisLabel: { fontSize: 10, color: "#334155", fontWeight: 500, width: horizontal ? 90 : 60, overflow: "truncate" }, axisLine: { lineStyle: { color: "#e2e8f0" } }, axisTick: { show: false } };
@@ -2459,7 +2462,7 @@ const mountServiceLineDonut = (el, serviceLines) => {
   const pieData = [...top6.map(s => ({ name: s.service, value: s.discharges || 0 }))];
   if (otherVal > 0) pieData.push({ name: "Other", value: otherVal });
   const total = pieData.reduce((s, d) => s + d.value, 0);
-  const palette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#94a3b8"];
+  const palette = ["#3b82f6", "#60a5fa", "#6366f1", "#0ea5e9", "#818cf8", "#38bdf8", "#94a3b8"];
   const chart = echarts.init(el, null, { renderer: "svg" });
   chart.setOption({
     title: {
@@ -2571,7 +2574,7 @@ const mountServiceLineScatter = (el, serviceLines) => {
 
 const mountServiceLineTreemap = (el, serviceLines) => {
   if (!serviceLines || !serviceLines.length) return;
-  const palette = ["#3b82f6", "#8b5cf6", "#06b6d4", "#f59e0b", "#10b981", "#ef4444", "#ec4899", "#14b8a6", "#6366f1", "#f97316"];
+  const palette = ["#3b82f6", "#60a5fa", "#6366f1", "#0ea5e9", "#818cf8", "#38bdf8", "#93c5fd", "#475569", "#64748b", "#94a3b8"];
   const chart = echarts.init(el, null, { renderer: "svg" });
   chart.setOption({
     tooltip: { formatter: p => `<strong>${p.name}</strong><br/>${p.value.toLocaleString()} discharges` },
@@ -3089,7 +3092,7 @@ const buildQualityOpsWidgets = (data) => {
         const chart = echarts.init(el, null, { renderer: "svg" });
         const dims = ["Quality", "Capacity", "Margin", "Low Readm."];
         const maxReadm = Math.max(...facilities.map(f => f.readmissionRate ?? 0), 15);
-        const colors = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b"];
+        const colors = multiSeriesPalette;
         chart.setOption({
           tooltip: { trigger: "item" },
           legend: { bottom: 0, textStyle: { fontSize: 10, color: "#64748b" }, itemWidth: 10, itemHeight: 10 },
@@ -3390,7 +3393,7 @@ const buildHomeDialysisWidgets = (data) => {
             itemStyle: { borderColor: "#fff", borderWidth: 2 },
             data: funnelData.map((d, i) => ({
               name: d.name, value: d.value,
-              itemStyle: { color: ["#3b82f6", "#8b5cf6", "#06b6d4", "#10b981", "#22c55e"][i] }
+              itemStyle: { color: ["#1d4ed8", "#3b82f6", "#60a5fa", "#93c5fd", "#bfdbfe"][i] }
             })),
             emphasis: { label: { fontSize: 12 } }
           }]
@@ -3471,8 +3474,8 @@ const buildHomeDialysisWidgets = (data) => {
               value: c.count,
               itemStyle: {
                 color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                  { offset: 0, color: echartPalette[i % echartPalette.length] },
-                  { offset: 1, color: echartPalette[i % echartPalette.length] + "88" }
+                  { offset: 0, color: "#3b82f6" },
+                  { offset: 1, color: "#3b82f688" }
                 ]),
                 borderRadius: [0, 4, 4, 0]
               }
@@ -3556,8 +3559,8 @@ const buildRevenueLeakageWidgets = (data) => {
               value: k.pct,
               itemStyle: {
                 color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                  { offset: 0, color: echartPalette[i % echartPalette.length] },
-                  { offset: 1, color: echartPalette[i % echartPalette.length] + "88" }
+                  { offset: 0, color: "#3b82f6" },
+                  { offset: 1, color: "#3b82f688" }
                 ]),
                 borderRadius: [0, 4, 4, 0]
               }
@@ -3723,7 +3726,7 @@ const buildRankedOutlierWidgets = (data) => {
         const withPayer = facilities.filter(f => f.payerMix && f.payerMix.length);
         if (!withPayer.length) return;
         const payers = ["Medicare", "Medicaid", "Commercial", "Self Pay"];
-        const colors = ["#3b82f6", "#8b5cf6", "#10b981", "#f59e0b"];
+        const colors = multiSeriesPalette.slice(0, 4);
         const chart = echarts.init(el, null, { renderer: "svg" });
         chart.setOption({
           tooltip: { trigger: "axis" },
@@ -6138,6 +6141,52 @@ const renderCombinedAiMessage = (messageEl, answerText, widgets, suggestions) =>
   }
 };
 
+const renderAgentRichAnswer = (messageEl, answerRich, answerText, suggestions) => {
+  if (!messageEl) return;
+  messageEl.className = "message ai combined";
+  messageEl.innerHTML = "";
+
+  const container = document.createElement("div");
+  container.className = "agent-answer";
+
+  // 1. Headline
+  if (answerRich.headline) {
+    const h = document.createElement("div");
+    h.className = "agent-answer-headline";
+    h.textContent = answerRich.headline;
+    container.appendChild(h);
+  }
+
+  // 2. Body — rich text summary (supports **bold** and paragraph breaks)
+  const bodyText = answerText || answerRich.headline || "";
+  if (bodyText) {
+    const bodyWrap = document.createElement("div");
+    bodyWrap.className = "agent-answer-body";
+    const escHtml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const paragraphs = bodyText.split(/\n\n+/).filter(Boolean);
+    paragraphs.forEach(raw => {
+      const p = document.createElement("p");
+      p.innerHTML = escHtml(raw.trim()).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+      bodyWrap.appendChild(p);
+    });
+    container.appendChild(bodyWrap);
+  }
+
+  // 3. Context footer
+  if (answerRich.context) {
+    const ctx = document.createElement("div");
+    ctx.className = "agent-answer-context";
+    ctx.textContent = answerRich.context;
+    container.appendChild(ctx);
+  }
+
+  messageEl.appendChild(container);
+
+  // Save plain text to session history
+  addMessageToActiveSession(answerText || answerRich.headline || "", "ai");
+
+};
+
 const renderWidgets = (widgets) => {
   if (AI_WIDGET_PLACEMENT === "chat") return;
   widgetTarget.innerHTML = "";
@@ -6415,6 +6464,34 @@ const sendMessage = async (message) => {
         return;
       }
 
+      // Off-topic guardrail response
+      if (payload.kind === "off_topic") {
+        thinkingBubble.className = "message ai combined";
+        thinkingBubble.innerHTML = "";
+
+        const container = document.createElement("div");
+        container.className = "agent-answer";
+
+        const headline = document.createElement("div");
+        headline.className = "agent-answer-headline";
+        headline.textContent = payload.message;
+        container.appendChild(headline);
+
+        if (payload.suggestions?.length) {
+          const pillsWrap = document.createElement("div");
+          pillsWrap.className = "agent-offtopic-suggestions";
+          pillsWrap.innerHTML = `<span class="agent-offtopic-hint">Try asking:</span>` +
+            payload.suggestions.map(s =>
+              `<button class="suggestion-pill" type="button" data-suggestion="${s.replace(/"/g, "&quot;")}">${s}</button>`
+            ).join("");
+          container.appendChild(pillsWrap);
+        }
+
+        thinkingBubble.appendChild(container);
+        addMessageToActiveSession(payload.message, "ai");
+        return;
+      }
+
       // Check for AI-driven clarification — don't touch the dashboard at all
       if (payload.kind === "clarification" && payload.clarification) {
         pendingAgentClarification = { originalQuery: message };
@@ -6433,9 +6510,13 @@ const sendMessage = async (message) => {
       renderAgentDashboard(payload, message);
 
       // 4. Transition thinking bubble to answer text
-      const answer = payload.answer_text || payload.message || "Dashboard updated.";
       const suggestions = buildSuggestions(message);
-      renderCombinedAiMessage(thinkingBubble, answer, [], suggestions);
+      if (payload.answer_rich) {
+        renderAgentRichAnswer(thinkingBubble, payload.answer_rich, payload.answer_text, suggestions);
+      } else {
+        const answer = payload.answer_text || payload.message || "Dashboard updated.";
+        renderCombinedAiMessage(thinkingBubble, answer, [], suggestions);
+      }
 
       return;
     }
