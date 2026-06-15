@@ -2225,10 +2225,8 @@ const buildRevenueCycleWidgets = (data) => {
   const trends = data.trends || {};
   const months = trends.months || [];
   const netRevenue = trends.netRevenue || [];
-  const claimsBase = rc.claimsCleanRate ?? 0;
-  const claimsTrend = months.map((_, i) => Number((claimsBase - 1.0 + i * 0.33).toFixed(1)));
-  const fpBase = rc.firstPassYield ?? 0;
-  const fpTrend = months.map((_, i) => Number((fpBase - 0.8 + i * 0.27).toFixed(1)));
+  const claimsTrend = trends.claimsCleanRate || months.map(() => rc.claimsCleanRate ?? 0);
+  const fpTrend = trends.firstPassYield || months.map(() => rc.firstPassYield ?? 0);
   const labels = ["Claims Clean", "First Pass Yield", "Net Collection", "Denial Rate"];
   const values = [rc.claimsCleanRate ?? 0, rc.firstPassYield ?? 0, rc.netCollectionRate ?? 0, rc.denialRate ?? 0];
   const deniedPct = rc.denialRate ?? 0;
@@ -2269,8 +2267,7 @@ const buildOperationsWidgets = (data) => {
   const serviceLines = data.serviceLines || [];
   const facilities = data.facilities || [];
   const careGaps = data.careGaps || [];
-  const edBase = ops.edWaitTimeMinutes ?? 0;
-  const edTrend = months.map((_, i) => Number((edBase + (i - 2) * 1.4).toFixed(1)));
+  const edTrend = trends.edWaitTimeMinutes || months.map(() => ops.edWaitTimeMinutes ?? 0);
   const scatterPts = serviceLines.map(s => ({ label: s.service, x: s.discharges, y: s.margin }));
 
   return [
@@ -2279,7 +2276,7 @@ const buildOperationsWidgets = (data) => {
     { label: "Service Line Scatter (Vol × Margin)", type: "echart", mount: (el) => mountEScatter(el, scatterPts, { xLabel: "Discharges", yLabel: "Margin %" }) },
     { label: "Capacity by Facility", type: "echart", mount: (el) => mountEDonut(el, facilities.map(f => ({ label: f.name, value: f.capacity ?? 0 })), { totalLabel: `${Math.round(facilities.reduce((s, f) => s + (f.capacity ?? 0), 0) / (facilities.length || 1))}%`, centerLabel: "avg" }) },
     { label: "Care Gap Overview", type: "echart", mount: (el) => mountEBar(el, careGaps.map(g => g.gap), careGaps.map(g => g.members), { horizontal: true }) },
-    { label: "Overtime Trend", type: "echart", mount: (el) => mountELine(el, months, months.map((_, i) => Number(((ops.overtimeHours ?? 0) + (i - 2) * 8).toFixed(0))), { color: "#ef4444" }) }
+    { label: "Overtime Trend", type: "echart", mount: (el) => mountELine(el, months, trends.overtimeHours || months.map(() => ops.overtimeHours ?? 0), { color: "#ef4444" }) }
   ];
 };
 
@@ -2291,8 +2288,7 @@ const buildQualityOverviewWidgets = (data) => {
   const facilities = data.facilities || [];
   const careGaps = data.careGaps || [];
   const find = (key) => quality.find(q => q.metric.toLowerCase().includes(key)) || { value: 0, target: 0 };
-  const sepsisM = find("sepsis");
-  const sepsisTrend = months.map((_, i) => Number(((sepsisM.value ?? 0) - 1.2 + i * 0.4).toFixed(1)));
+  const sepsisTrend = trends.sepsisResponse || months.map(() => find("sepsis").value ?? 0);
   const atTarget = quality.filter(q => (q.value ?? 0) >= (q.target ?? 0)).length;
   const belowTarget = quality.filter(q => (q.value ?? 0) < (q.target ?? 0)).length;
 
@@ -2843,6 +2839,8 @@ const buildCard = (card) => {
     body = buildScatterPlot(card.points || [], card.options || {});
   } else if (card.type === "sankey") {
     body = buildSankey(card.sources || [], card.targets || []);
+  } else if (card.type === "echart-solo") {
+    body = `<div class="echart-container"></div>`;
   } else if (card.type === "composite") {
     body = buildCompositeCarousel(card.widgets || []);
   }
@@ -2913,6 +2911,12 @@ const buildCard = (card) => {
       requestAnimationFrame(() => mountSlide(0));
     }
   }
+  if (card.type === "echart-solo" && card.mount) {
+    const container = el.querySelector(".echart-container");
+    if (container) {
+      requestAnimationFrame(() => card.mount(container));
+    }
+  }
   return el;
 };
 
@@ -2931,50 +2935,45 @@ const buildQualityOpsWidgets = (data) => {
   const trends = data.trends || {};
   const months = trends.months || [];
 
-  // Hospitalization trend (derive from executiveKpis + monthly shape)
-  const hospBase = ek.hospitalizationRate?.value ?? 12.8;
-  const hospPrev = ek.hospitalizationRate?.previous ?? 12.4;
-  const hospTrend = months.map((_, i) => Number((hospPrev + (hospBase - hospPrev) * ((i + 1) / months.length) + (Math.sin(i) * 0.3)).toFixed(1)));
+  // Hospitalization trend
+  const hospTrend = trends.hospitalizationRate || months.map(() => (ek.hospitalizationRate?.value ?? 12.8));
 
   // Infection control trends (BSI + CLABSI)
-  const bsiBase = ek.bloodstreamInfectionRate?.value ?? 1.3;
-  const clabsi = quality.find(q => q.metric.toLowerCase().includes("clabsi"));
-  const clabsiBase = clabsi?.value ?? 0.8;
-  const bsiTrend = months.map((_, i) => Number((bsiBase + 0.15 - i * 0.03 + Math.sin(i * 0.7) * 0.08).toFixed(2)));
-  const clabsiTrend = months.map((_, i) => Number((clabsiBase + 0.1 - i * 0.02 + Math.cos(i * 0.5) * 0.06).toFixed(2)));
+  const bsiTrend = trends.bloodstreamInfectionRate || months.map(() => (ek.bloodstreamInfectionRate?.value ?? 1.3));
+  const clabsiTrend = trends.clabsiRate || months.map(() => ((quality.find(q => q.metric.toLowerCase().includes("clabsi"))?.value ?? 0.8)));
 
-  // Access mix (dialysis-specific — synthesized from typical ratios)
-  const accessMix = [
+  // Access mix (dialysis-specific)
+  const qd = data.qualityDetail || {};
+  const accessMix = qd.accessMix || [
     { label: "AV Fistula", value: 64 },
     { label: "AV Graft", value: 18 },
     { label: "Catheter", value: 18 }
   ];
 
-  // Missed treatment calendar data (last 6 months of weekly missed rates)
+  // Missed treatment calendar data (from stored daily values)
+  const rawMissed = qd.missedTreatments || [];
   const calendarData = [];
   const now = new Date();
-  for (let d = 180; d >= 0; d--) {
+  let mtIdx = rawMissed.length - 1;
+  for (let day = 0; day <= 180 && mtIdx >= 0; day++) {
     const dt = new Date(now);
-    dt.setDate(dt.getDate() - d);
-    const dayOfWeek = dt.getDay();
-    if (dayOfWeek === 0) continue; // skip Sunday
-    const base = dayOfWeek === 6 ? 4.2 : 2.8;
-    const val = Number((base + Math.random() * 3.5).toFixed(1));
-    calendarData.push([dt.toISOString().slice(0, 10), val]);
+    dt.setDate(dt.getDate() - day);
+    if (dt.getDay() === 0) continue;
+    calendarData.unshift([dt.toISOString().slice(0, 10), rawMissed[mtIdx--]]);
   }
 
   // Driver waterfall data (factors contributing to quality score gap)
   const avgQuality = facilities.reduce((s, f) => s + (f.qualityScore ?? 0), 0) / (facilities.length || 1);
   const targetQuality = 95;
   const gap = targetQuality - avgQuality;
-  const drivers = [
+  const drivers = (qd.qualityGapDrivers || [
     { name: "Sepsis Response", value: -(gap * 0.28) },
     { name: "Falls Rate", value: -(gap * 0.22) },
     { name: "CLABSI", value: -(gap * 0.18) },
     { name: "Hand Hygiene", value: -(gap * 0.15) },
     { name: "Discharge Plan", value: -(gap * 0.10) },
     { name: "Other", value: -(gap * 0.07) }
-  ].map(d => ({ ...d, value: Number(d.value.toFixed(1)) }));
+  ]).map(d => ({ ...d, value: Number(d.value.toFixed(1)) }));
 
   return [
     {
@@ -3190,18 +3189,19 @@ const buildHomeDialysisWidgets = (data) => {
   const adoptionTarget = hda.target ?? 25;
 
   // Adoption trend by month
-  const adoptionTrend = months.map((_, i) => Number((adoptionPrev + (adoptionVal - adoptionPrev) * ((i + 1) / months.length) + Math.sin(i * 0.8) * 0.4).toFixed(1)));
+  const adoptionTrend = trends.homeDialysisAdoption || months.map(() => adoptionVal);
 
-  // Regional adoption rates (synthesized per region)
-  const regionAdoption = regions.map(r => ({
+  // Regional adoption rates
+  const hd = data.homeDialysis || {};
+  const regionAdoption = hd.regionAdoption || regions.map(r => ({
     name: r.name,
-    rate: Number((adoptionVal + (50 - r.avgRisk) * 0.3 + (Math.random() * 2 - 1)).toFixed(1)),
+    rate: adoptionVal,
     patients: Math.round(r.patients * (adoptionVal / 100))
   }));
 
   // Funnel stages
   const totalPatients = regions.reduce((s, r) => s + r.patients, 0);
-  const funnelData = [
+  const funnelData = hd.funnelStages || [
     { name: "Eligible Patients", value: totalPatients },
     { name: "Referred for Evaluation", value: Math.round(totalPatients * 0.42) },
     { name: "Completed Training", value: Math.round(totalPatients * 0.28) },
@@ -3210,17 +3210,17 @@ const buildHomeDialysisWidgets = (data) => {
   ];
 
   // Training capacity per facility
-  const trainingData = facilities.map(f => ({
+  const trainingData = hd.trainingCapacity || facilities.map(f => ({
     name: f.name,
     slots: Math.round((f.capacity ?? 70) * 0.12),
-    filled: Math.round((f.capacity ?? 70) * 0.12 * (0.6 + Math.random() * 0.3))
+    filled: Math.round((f.capacity ?? 70) * 0.12 * 0.75)
   }));
 
   // Retention trend
-  const retentionTrend = months.map((_, i) => Number((74 + i * 1.2 + Math.sin(i) * 1.5).toFixed(1)));
+  const retentionTrend = trends.homeDialysisRetention || months.map((_, i) => Number((74 + i * 1.2).toFixed(1)));
 
   // Home vs In-center outcomes
-  const outcomes = [
+  const outcomes = hd.homeVsInCenterOutcomes || [
     { metric: "Hospitalization Rate", home: 9.4, inCenter: 12.8 },
     { metric: "Infection Rate", home: 0.6, inCenter: 1.3 },
     { metric: "Patient Satisfaction", home: 4.7, inCenter: 4.2 },
@@ -3229,7 +3229,7 @@ const buildHomeDialysisWidgets = (data) => {
   ];
 
   // Candidate cohort (patients suitable for home dialysis)
-  const candidateData = [
+  const candidateData = hd.candidateCohorts || [
     { group: "Age < 50, Low Risk", count: 312, conversion: 38 },
     { group: "Stable CKD Stage 4", count: 248, conversion: 29 },
     { group: "Post-Training Drop", count: 87, conversion: 12 },
@@ -3400,18 +3400,17 @@ const buildRevenueLeakageWidgets = (data) => {
   const collectionRate = rc.netCollectionRate ?? 94;
 
   // Bad debt trend (monthly)
-  const bdTrend = months.map((_, i) => Number((badDebtPrev + (badDebtRate - badDebtPrev) * ((i + 1) / months.length) + Math.sin(i * 1.1) * 0.15).toFixed(2)));
+  const bdTrend = trends.badDebtRate || months.map((_, i) => Number((badDebtPrev + (badDebtRate - badDebtPrev) * ((i + 1) / months.length)).toFixed(2)));
 
   // Regional bad debt risk (per region)
   const regions = (data.populationHealth || {}).regions || [];
-  const regionRisk = regions.map(r => {
+  const regionRisk = (data.populationHealth || {}).regionBadDebtRisk || regions.map(r => {
     const riskFactor = r.avgRisk / 50;
-    const bdRate = Number((badDebtRate * riskFactor + (Math.random() * 0.6 - 0.3)).toFixed(1));
-    return { name: r.name, rate: bdRate, patients: r.patients, amount: Math.round(r.patients * badDebtPerTx * riskFactor) };
+    return { name: r.name, rate: Number((badDebtRate * riskFactor).toFixed(1)), patients: r.patients, amount: Math.round(r.patients * badDebtPerTx * riskFactor) };
   });
 
   // Facility financial risk
-  const regionMap = { "Northview Medical": "North", "Eastwood Memorial": "East", "Harborline": "South", "Summit Rehab": "West" };
+  const regionMap = { "Northview Medical": "North", "Eastwood Memorial": "East", "Harborline": "South", "Summit Rehab": "West", "Lakeside Community": "Central", "Valley Children's": "North", "Metro Behavioral": "East" };
   const facilityRisk = facilities.map(f => {
     const selfPayPct = (f.payerMix || []).find(p => p.payer === "Self Pay")?.share ?? 0;
     const treatments = Math.round(((f.capacity ?? 70) / 100) * treatmentsTotal / facilities.length);
@@ -3432,23 +3431,23 @@ const buildRevenueLeakageWidgets = (data) => {
       mount: (el) => {
         const chart = echarts.init(el, null, { renderer: "svg" });
         const kpis = [
-          { name: "Bad Debt Amt", value: badDebtAmt, fmt: `$${(badDebtAmt / 1000).toFixed(0)}k` },
-          { name: "Bad Debt Rate", value: badDebtRate, fmt: `${badDebtRate}%` },
-          { name: "BD % of Revenue", value: badDebtRate, fmt: `${badDebtRate}%` },
-          { name: "BD / Treatment", value: badDebtPerTx, fmt: `$${badDebtPerTx}` },
-          { name: "A/R > 90 days", value: arOver90, fmt: `${arOver90}d` },
-          { name: "Denial Rate", value: denialRate, fmt: `${denialRate}%` },
-          { name: "Collection Rate", value: collectionRate, fmt: `${collectionRate}%` }
+          { name: "Bad Debt Amt", pct: 70, fmt: `$${(badDebtAmt / 1000).toFixed(0)}k` },
+          { name: "Bad Debt Rate", pct: Math.min(100, badDebtRate * 12), fmt: `${badDebtRate}%` },
+          { name: "BD % of Revenue", pct: Math.min(100, badDebtRate * 12), fmt: `${badDebtRate}%` },
+          { name: "BD / Treatment", pct: Math.min(100, badDebtPerTx * 5), fmt: `$${badDebtPerTx}` },
+          { name: "A/R > 90 days", pct: Math.min(100, arOver90 * 1.5), fmt: `${arOver90}d` },
+          { name: "Denial Rate", pct: Math.min(100, denialRate * 10), fmt: `${denialRate}%` },
+          { name: "Collection Rate", pct: collectionRate, fmt: `${collectionRate}%` }
         ];
         chart.setOption({
           tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
           grid: { left: 8, right: 32, top: 10, bottom: 10, containLabel: true },
-          xAxis: { type: "value", show: false },
+          xAxis: { type: "value", max: 100, show: false },
           yAxis: { type: "category", data: kpis.map(k => k.name).reverse(), axisLabel: { fontSize: 10, color: "#334155", fontWeight: 500 }, axisLine: { show: false }, axisTick: { show: false } },
           series: [{
             type: "bar", barWidth: "40%",
             data: kpis.map((k, i) => ({
-              value: k.value,
+              value: k.pct,
               itemStyle: {
                 color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
                   { offset: 0, color: echartPalette[i % echartPalette.length] },
@@ -5267,36 +5266,83 @@ const compositeBuilders = {
   home_dialysis:     { title: "Home Dialysis Program",            builder: buildHomeDialysisWidgets },
   dialysis_quality:  { title: "Dialysis Quality & Operations",    builder: buildQualityOpsWidgets },
   ranked_outlier:    { title: "Ranked Outlier Table",             builder: null },
-  population_health: { title: "Population Health & Cohorts",      builder: buildPopulationHealthWidgets }
+  population_health: { title: "Population Health & Cohorts",      builder: buildPopulationHealthWidgets },
+  revenue_cycle:     { title: "Revenue Cycle",                    builder: buildRevenueCycleWidgets },
+  facility:          { title: "Facility Performance",             builder: buildFacilityWidgets },
+  service_line:      { title: "Service Line Analysis",            builder: buildServiceLineWidgets }
+};
+
+/* ─── Composite Card Builder (hero or supporting) ─────────────────────── */
+const buildCompositeCard = (compositeId, wide = true) => {
+  if (compositeId === "ranked_outlier") {
+    const card = buildRankedOutlierTable(dataStore);
+    card.wide = wide;
+    return card;
+  }
+  const entry = compositeBuilders[compositeId];
+  if (!entry || !entry.builder) return null;
+  return { type: "composite", title: entry.title, wide, widgets: entry.builder(dataStore) };
 };
 
 /* ─── Agent Mode: Render rebuilt dashboard ─────────────────────────────── */
 const renderAgentDashboard = (payload, originalQuery) => {
   let config = null;
 
-  // Strategy 0: Always render ECharts composites in agent mode
-  // — specific composite when AI matched, full executive dashboard otherwise
+  // Strategy 0: Flatten composites — show only relevant sub-widgets as standalone cards
+  // — primary composite sub-widgets filtered by AI-selected labels
+  // — 1-2 supporting composites (max 2 widgets each) for context
+  // — when primary is null → full executive dashboard (lazy build)
   {
-    const base = buildExecutiveConfig(dataStore || {});
-    const compositeMatch = payload.composite_domain && compositeBuilders[payload.composite_domain];
+    const primaryId = payload.composite_domain;
+    const supportingIds = (payload.supporting_composites || []).filter(id => id !== primaryId);
+    const primaryMatch = primaryId && compositeBuilders[primaryId];
+    const relevantLabels = (payload.relevant_widgets || []).map(l => l.toLowerCase());
 
-    const kpis = (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length)
-      ? payload.agent_kpis.map(k => k.status ? k : { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" })
-      : base.kpis;
+    // Helper: get sub-widgets from a composite builder
+    const getSubWidgets = (compositeId) => {
+      if (compositeId === "ranked_outlier") return buildRankedOutlierWidgets(dataStore);
+      const entry = compositeBuilders[compositeId];
+      if (!entry || !entry.builder) return [];
+      return entry.builder(dataStore);
+    };
+
+    // Helper: filter widgets by relevance, fallback to all
+    const filterRelevant = (widgets) => {
+      if (!relevantLabels.length) return widgets;
+      const matched = widgets.filter(w => relevantLabels.includes(w.label.toLowerCase()));
+      return matched.length ? matched : widgets;
+    };
+
+    // Helper: convert sub-widget to standalone card
+    const toSoloCard = (widget) => ({
+      type: "echart-solo",
+      title: widget.label,
+      mount: widget.mount
+    });
 
     let cards;
-    if (compositeMatch) {
-      const { title, builder } = compositeBuilders[payload.composite_domain];
-      if (payload.composite_domain === "ranked_outlier") {
-        cards = [buildRankedOutlierTable(dataStore)];
-      } else {
-        cards = [{ type: "composite", title, wide: true, widgets: builder(dataStore) }];
-      }
+    if (primaryMatch) {
+      const primaryWidgets = filterRelevant(getSubWidgets(primaryId)).map(toSoloCard);
+      const supportWidgets = supportingIds.flatMap(id => {
+        const all = getSubWidgets(id);
+        const filtered = filterRelevant(all);
+        return filtered.slice(0, 2).map(toSoloCard);
+      });
+      cards = [...primaryWidgets, ...supportWidgets].filter(Boolean);
+
+      const kpis = (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length)
+        ? payload.agent_kpis.map(k => k.status ? k : { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" })
+        : [];
+      config = { kpis, cards };
     } else {
-      // No specific composite → full executive dashboard (all composites)
+      // No specific composite → full executive dashboard (lazy — only built when needed)
+      const base = buildExecutiveConfig(dataStore || {});
+      const kpis = (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length)
+        ? payload.agent_kpis.map(k => k.status ? k : { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" })
+        : base.kpis;
       cards = base.cards;
+      config = { kpis, cards };
     }
-    config = { kpis, cards };
   }
 
   // Strategy 3: client-side inference from query
@@ -5900,6 +5946,44 @@ const buildAiSummaryText = (answerText, widgets = [], options = {}) => {
   return blocks;
 };
 
+/* ─── Animate reasoning steps in the thinking bubble ───────────────────── */
+const animateReasoning = (bubble, reasoning) => {
+  return new Promise((resolve) => {
+    if (!Array.isArray(reasoning) || !reasoning.length) { resolve(); return; }
+
+    bubble.className = "message ai thinking reasoning-active";
+    bubble.innerHTML = "";
+
+    const label = document.createElement("div");
+    label.className = "thinking-label";
+    label.textContent = "Reasoning…";
+    bubble.appendChild(label);
+
+    const stepsEl = document.createElement("div");
+    stepsEl.className = "reasoning-steps";
+    bubble.appendChild(stepsEl);
+
+    let i = 0;
+    const showNext = () => {
+      if (i >= reasoning.length) {
+        setTimeout(resolve, 400);
+        return;
+      }
+      const step = reasoning[i];
+      const row = document.createElement("div");
+      row.className = "reasoning-step";
+      // Support both string and {icon, text} formats
+      const text = typeof step === "string" ? step : (step.text || "");
+      row.textContent = text;
+      stepsEl.appendChild(row);
+      bubble.closest(".ai-body")?.scrollTo({ top: bubble.closest(".ai-body").scrollHeight, behavior: "smooth" });
+      i++;
+      setTimeout(showNext, 500);
+    };
+    showNext();
+  });
+};
+
 const renderCombinedAiMessage = (messageEl, answerText, widgets, suggestions) => {
   if (!messageEl) return;
   messageEl.className = "message ai combined";
@@ -6213,7 +6297,7 @@ const sendMessage = async (message) => {
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, data: dataStore, preferences: effectivePreferences, mode: "agent" })
+        body: JSON.stringify({ message, preferences: effectivePreferences, mode: "agent" })
       });
       const payload = await response.json();
 
@@ -6229,11 +6313,14 @@ const sendMessage = async (message) => {
         return;
       }
 
-      // 2. Undim → render new dashboard with fade-in
+      // 2. Animate reasoning steps in the thinking bubble
+      await animateReasoning(thinkingBubble, payload.reasoning);
+
+      // 3. Undim → render new dashboard with fade-in
       undimDashboard();
       renderAgentDashboard(payload, message);
 
-      // 3. Show text-only answer in chat (no widget cards in chat)
+      // 4. Transition thinking bubble to answer text
       const answer = payload.answer_text || payload.message || "Dashboard updated.";
       const suggestions = buildSuggestions(message);
       renderCombinedAiMessage(thinkingBubble, answer, [], suggestions);

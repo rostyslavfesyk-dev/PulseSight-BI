@@ -16,34 +16,66 @@ const client = apiKey ? new OpenAI({ apiKey }) : null;
 const COMPOSITE_CATALOG = [
   {
     id: "population_health",
-    description: "Population-level health analytics: geographic risk distribution by region, patient cohort segmentation and risk scoring, condition-risk heatmap (Diabetes/COPD/CHF/CKD/Hypertension by risk level), health equity disparities across demographic groups, care gap tracking, and high-risk patient identification. Best for questions about population risk, demographics, cohort analysis, equity, care gaps, community health patterns."
+    description: "Population-level health analytics: geographic risk distribution by region, patient cohort segmentation and risk scoring, condition-risk heatmap (Diabetes/COPD/CHF/CKD/Hypertension by risk level), health equity disparities across demographic groups, care gap tracking, and high-risk patient identification. Best for questions about population risk, demographics, cohort analysis, equity, care gaps, community health patterns.",
+    widgets: ["Population Map", "Cohort Builder", "Cohort Heat Map", "Risk Distribution", "Trend by Region", "Equity Comparison", "High-Risk Cohorts"]
   },
   {
     id: "ranked_outlier",
-    description: "Facility performance benchmarking and outlier detection: readmission rate rankings across facilities, quality score vs operating margin analysis, multi-metric facility comparison, and payer mix composition by facility. Best for questions about which facilities are best/worst, facility rankings, performance outliers, benchmarking, and comparative facility analysis."
+    description: "Facility performance benchmarking and outlier detection: readmission rate rankings across facilities, quality score vs operating margin analysis, multi-metric facility comparison, and payer mix composition by facility. Best for questions about which facilities are best/worst, facility rankings, performance outliers, benchmarking, and comparative facility analysis.",
+    widgets: ["Readmission Ranking", "Quality vs Margin", "Metric Comparison", "Payer Mix by Facility"]
   },
   {
     id: "dialysis_quality",
-    description: "In-center dialysis quality and clinical operations: clinic quality radar profiling, quality KPI scorecards vs targets, hospitalization rate trends, bloodstream and CLABSI infection control trends, vascular access mix (fistula/graft/catheter), missed treatment calendar patterns, facility quality outlier detection, and quality driver waterfall analysis. Best for questions about dialysis quality, infection rates, clinical operations, treatment compliance, vascular access."
+    description: "In-center dialysis quality and clinical operations: clinic quality radar profiling, quality KPI scorecards vs targets, hospitalization rate trends, bloodstream and CLABSI infection control trends, vascular access mix (fistula/graft/catheter), missed treatment calendar patterns, facility quality outlier detection, and quality driver waterfall analysis. Best for questions about dialysis quality, infection rates, clinical operations, treatment compliance, vascular access.",
+    widgets: ["Clinic Quality Map", "KPI Scorecards", "Hospitalization Trend", "Infection Control", "Vascular Access Mix", "Missed Treatment Heatmap", "Facility Outlier", "Driver Waterfall"]
   },
   {
     id: "home_dialysis",
-    description: "Home dialysis program performance: regional adoption rates and targets, modality conversion funnel (eligible → referred → trained → active → retained), training capacity utilization by facility, retention trends over time, home vs in-center outcome comparison, and candidate cohort identification. Best for questions about home dialysis adoption, peritoneal dialysis, modality conversion, patient training, home program growth."
+    description: "Home dialysis program performance: regional adoption rates and targets, modality conversion funnel (eligible → referred → trained → active → retained), training capacity utilization by facility, retention trends over time, home vs in-center outcome comparison, and candidate cohort identification. Best for questions about home dialysis adoption, peritoneal dialysis, modality conversion, patient training, home program growth.",
+    widgets: ["Adoption Map by Region", "Modality Conversion Funnel", "Training Capacity", "Retention Trend", "Home vs In-Center Outcomes", "Candidate Cohort List"]
   },
   {
     id: "revenue_leakage",
-    description: "Revenue leakage and bad debt risk analysis: bad debt KPIs (rate, amount, per-treatment cost, write-offs, collection rate, denial impact, net collection), regional bad debt distribution, facility-level financial risk ranking, and bad debt trend over time. Best for questions about bad debt, revenue leakage, write-offs, collection problems, financial risk, unpaid claims, delinquent accounts."
+    description: "Revenue leakage and bad debt risk analysis: bad debt KPIs (rate, amount, per-treatment cost, write-offs, collection rate, denial impact, net collection), regional bad debt distribution, facility-level financial risk ranking, and bad debt trend over time. Best for questions about bad debt, revenue leakage, write-offs, collection problems, financial risk, unpaid claims, delinquent accounts.",
+    widgets: ["Bad Debt KPI Strip", "Regional Bad Debt Map", "Facility Risk Ranking", "Bad Debt Trend"]
+  },
+  {
+    id: "revenue_cycle",
+    description: "Revenue cycle operations and claims: clean claims rate, days in AR, first pass yield, denial rates, claim mix, revenue trends. Best for questions about claims processing, accounts receivable, denial management, billing efficiency, clean claims.",
+    widgets: ["Revenue Cycle KPIs", "Claim Outcome Mix", "Claims Clean Rate Trend", "Net Revenue Trend ($M)", "First Pass Yield Trend"]
+  },
+  {
+    id: "facility",
+    description: "Facility performance comparison: quality scores, quality vs margin, capacity utilization, facility benchmarking. Best for questions about facility comparison, which facility performs best, capacity, quality scores across facilities.",
+    widgets: ["Quality Scores by Facility", "Quality vs Margin", "Capacity Utilization", "Readmission by Facility"]
+  },
+  {
+    id: "service_line",
+    description: "Service line analysis: discharge distribution, margin comparison by service line, volume share, service mix. Best for questions about service lines, which services are most profitable, discharge volumes, service line margins.",
+    widgets: ["Service Line — Discharge Distribution", "Operating Margin by Service Line", "Volume vs Margin — Service Lines", "Discharge Volume — Treemap", "Profit vs Loss — Top & Bottom 5"]
   }
 ];
 
-/* ─── AI Composite Router (uses OpenAI to pick the best composite) ─────── */
+/* ─── Composite Affinity Map (fallback supporting relationships) ─────────── */
+const COMPOSITE_AFFINITY = {
+  population_health: ["ranked_outlier", "dialysis_quality"],
+  ranked_outlier:    ["population_health", "revenue_leakage"],
+  dialysis_quality:  ["ranked_outlier", "population_health"],
+  home_dialysis:     ["population_health", "dialysis_quality"],
+  revenue_leakage:   ["revenue_cycle", "ranked_outlier"],
+  revenue_cycle:     ["revenue_leakage", "facility"],
+  facility:          ["ranked_outlier", "revenue_cycle"],
+  service_line:      ["facility", "revenue_cycle"]
+};
+
+/* ─── AI Composite Router (uses OpenAI to pick the best composite + explain why) */
 async function selectCompositeWithAI(message) {
   if (!client || aiMode === "mock") {
-    return selectCompositeHeuristic(message);
+    return { ...selectCompositeHeuristic(message), reasoning: null };
   }
 
   const catalogText = COMPOSITE_CATALOG
-    .map(c => `- ${c.id}: ${c.description}`)
+    .map(c => `- ${c.id}: ${c.description}\n  Widgets: ${c.widgets.join(", ")}`)
     .join("\n");
 
   try {
@@ -53,15 +85,24 @@ async function selectCompositeWithAI(message) {
         {
           role: "system",
           content:
-            "You are a dashboard routing assistant for a healthcare BI system. " +
-            "Given a user's natural language query, decide which specialized composite dashboard " +
-            "(if any) best answers their question. Return the dashboard id, or null if the query " +
-            "is too general, conversational, or doesn't clearly map to any specific dashboard.\n\n" +
+            "You are an analytical reasoning engine for a healthcare BI dashboard. " +
+            "Given a user's query, pick the PRIMARY composite dashboard that best answers it, " +
+            "plus 1-2 SUPPORTING composites that provide useful context.\n\n" +
+            "Rules:\n" +
+            "- primary: the single best-matching composite. ALWAYS pick a primary if ANY composite is even partially relevant — " +
+            "prefer showing a focused view over a generic executive overview. Only use null for truly vague queries like 'overview' or 'what is happening'\n" +
+            "- supporting: 1-2 composites that add context to the primary (never repeat primary)\n" +
+            "- If primary is null (executive overview), supporting should be empty []\n" +
+            "- relevant_widgets: pick 3-6 specific widget labels from the primary and supporting composites " +
+            "that most directly answer the query. Use EXACT labels from the widget lists. " +
+            "Fewer is better — only include what helps answer the question.\n" +
+            "- Return 3-4 short reasoning steps (each 6-12 words) showing your thought process\n" +
+            "- Write like an analyst thinking out loud, not like a system log. Use plain language.\n\n" +
             "Available composite dashboards:\n" + catalogText
         },
         { role: "user", content: message }
       ],
-      temperature: 0,
+      temperature: 0.1,
       text: {
         format: {
           type: "json_schema",
@@ -70,15 +111,36 @@ async function selectCompositeWithAI(message) {
           schema: {
             type: "object",
             additionalProperties: false,
-            required: ["composite_id"],
+            required: ["primary", "supporting", "reasoning", "relevant_widgets"],
             properties: {
-              composite_id: {
+              primary: {
                 type: ["string", "null"],
                 enum: [
                   "population_health", "ranked_outlier",
                   "dialysis_quality", "home_dialysis",
-                  "revenue_leakage", null
+                  "revenue_leakage", "revenue_cycle",
+                  "facility", "service_line", null
                 ]
+              },
+              supporting: {
+                type: "array",
+                items: {
+                  type: "string",
+                  enum: [
+                    "population_health", "ranked_outlier",
+                    "dialysis_quality", "home_dialysis",
+                    "revenue_leakage", "revenue_cycle",
+                    "facility", "service_line"
+                  ]
+                }
+              },
+              reasoning: {
+                type: "array",
+                items: { type: "string" }
+              },
+              relevant_widgets: {
+                type: "array",
+                items: { type: "string" }
               }
             }
           }
@@ -87,10 +149,30 @@ async function selectCompositeWithAI(message) {
     });
 
     const parsed = JSON.parse(resp.output_text);
-    return parsed.composite_id;
+    let primary = parsed.primary;
+    let supporting = parsed.supporting || [];
+
+    // Hybrid fallback: if AI returned null but heuristic has a strong match, use heuristic
+    if (!primary) {
+      const heuristic = selectCompositeHeuristic(message);
+      if (heuristic.primary) {
+        primary = heuristic.primary;
+        supporting = heuristic.supporting;
+      }
+    }
+
+    // Affinity fallback: if primary chosen but empty/insufficient supporting, fill from affinity map
+    if (primary && supporting.length === 0) {
+      supporting = (COMPOSITE_AFFINITY[primary] || []).slice(0, 2);
+    } else if (primary && supporting.length === 1) {
+      const affinity = (COMPOSITE_AFFINITY[primary] || []).filter(id => id !== supporting[0]);
+      if (affinity.length) supporting.push(affinity[0]);
+    }
+
+    return { primary, supporting, reasoning: parsed.reasoning, relevant_widgets: parsed.relevant_widgets || [] };
   } catch (e) {
     console.error("Composite routing AI error, falling back:", e.message);
-    return selectCompositeHeuristic(message);
+    return { ...selectCompositeHeuristic(message), reasoning: null };
   }
 }
 
@@ -100,7 +182,11 @@ function selectCompositeHeuristic(message) {
   const intent = classifyIntent(message);
   const t = (message || "").toLowerCase();
 
-  const scores = { population_health: 0, ranked_outlier: 0, dialysis_quality: 0, home_dialysis: 0, revenue_leakage: 0 };
+  const scores = {
+    population_health: 0, ranked_outlier: 0, dialysis_quality: 0,
+    home_dialysis: 0, revenue_leakage: 0, revenue_cycle: 0,
+    facility: 0, service_line: 0
+  };
 
   // Direct keyword boost (domain-specific terms the existing classifiers miss)
   if (/leakage|bad\s*debt|write.?off|uncollect|delinqu|collection\s*rate/.test(t))          scores.revenue_leakage += 3;
@@ -108,22 +194,94 @@ function selectCompositeHeuristic(message) {
   if (/dialysis\s*quality|vascular\s*access|clabsi|missed\s*treat|fistula/.test(t))           scores.dialysis_quality += 3;
   if (/population\s*health|health\s*equity|cohort\s*seg|risk\s*distribut|demograph/.test(t))  scores.population_health += 3;
   if (/facility\s*rank|facility\s*bench|outlier\s*detect|which\s*facilit/.test(t))            scores.ranked_outlier += 3;
+  if (/claims?\s*process|days?\s*in\s*ar|first\s*pass|clean\s*claim|billing/.test(t))         scores.revenue_cycle += 3;
+  if (/facility\s*compar|facility\s*performance|capacity\s*util/.test(t))                     scores.facility += 3;
+  if (/service\s*line|discharge\s*distribut|service\s*mix/.test(t))                           scores.service_line += 3;
+  if (/\brevenue\b|net\s*rev|financial\s*perform/.test(t))                                   { scores.revenue_leakage += 2; scores.revenue_cycle += 2; }
 
   // Metric relevance (from existing extractQueryMetric)
-  if (metric === "denials" || metric === "cost")      scores.revenue_leakage += 3;
-  if (metric === "margin")                             scores.revenue_leakage += 2;
+  if (metric === "denials" || metric === "cost")      { scores.revenue_leakage += 3; scores.revenue_cycle += 1; }
+  if (metric === "margin")                             { scores.revenue_leakage += 2; scores.service_line += 1; }
   if (metric === "infection")                          scores.dialysis_quality += 3;
-  if (metric === "quality")                            scores.dialysis_quality += 2;
+  if (metric === "quality")                            { scores.dialysis_quality += 2; scores.facility += 1; }
   if (metric === "hospitalization")                    scores.dialysis_quality += 2;
   if (metric === "careGaps")                           scores.population_health += 3;
   if (metric === "readmission")                        { scores.ranked_outlier += 2; scores.dialysis_quality += 1; }
-  if (metric === "capacity")                           scores.ranked_outlier += 2;
+  if (metric === "capacity")                           { scores.ranked_outlier += 2; scores.facility += 1; }
 
   // Intent boost (from existing classifyIntent)
   if (intent === "rank")                               scores.ranked_outlier += 2;
 
-  const best = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
-  return best[1] >= 3 ? best[0] : null;
+  const sorted = Object.entries(scores)
+    .map(([id, score]) => ({ id, score }))
+    .sort((a, b) => b.score - a.score);
+
+  const primary = sorted[0].score >= 3 ? sorted[0].id : null;
+
+  let supporting = sorted
+    .slice(1)
+    .filter(s => s.score >= 2)
+    .slice(0, 2)
+    .map(s => s.id);
+
+  // Affinity fallback: if primary chosen but no supporting, fill from affinity map
+  if (primary && supporting.length === 0) {
+    supporting = (COMPOSITE_AFFINITY[primary] || []).slice(0, 2);
+  } else if (primary && supporting.length === 1) {
+    const affinity = (COMPOSITE_AFFINITY[primary] || []).filter(id => id !== supporting[0]);
+    if (affinity.length) supporting.push(affinity[0]);
+  }
+
+  return { primary, supporting, relevant_widgets: [] };
+}
+
+/* ─── Data-driven reasoning for mock/heuristic mode ────────────────────── */
+function buildHeuristicReasoning(message, intent, ctx, compositeDomain) {
+  const steps = [];
+  const alerts = ctx.kpiAlerts || [];
+  const trends = ctx.trendDirections || [];
+  const facilities = ctx.facilityScores || [];
+  const ad = ctx.analysisData || {};
+
+  // Step 1: What the user is asking about
+  const intentLabels = {
+    rank: "Looking for rankings and outliers in the data",
+    investigate: "Investigating root causes and contributing factors",
+    compare: "Comparing entities to find differences",
+    trend: "Analyzing trends and changes over time",
+    summarize: "Building an overview of current performance"
+  };
+  steps.push(intentLabels[intent] || "Analyzing the query");
+
+  // Step 2: What the data shows (real insights)
+  if (alerts.length > 0) {
+    const topAlert = alerts[0];
+    const name = topAlert.metric.replace(/([A-Z])/g, " $1").trim().toLowerCase();
+    steps.push(`Found ${alerts.length} metrics off target — ${name} is ${topAlert.gap} from goal`);
+  } else {
+    steps.push("All tracked KPIs are within target thresholds");
+  }
+
+  if (intent === "rank" && ad.ranked) {
+    const worst = ad.ranked[0];
+    const label = worst?.name || worst?.cohort || worst?.service || worst?.gap || "top item";
+    steps.push(`${ad.ranked.length} items ranked — ${label} needs closest attention`);
+  } else if (facilities.length > 0) {
+    const worst = facilities[0];
+    const best = facilities[facilities.length - 1];
+    steps.push(`${facilities.length} facilities scored — ${worst.name} (${worst.composite}) to ${best.name} (${best.composite})`);
+  }
+
+  // Step 3: Why this dashboard
+  if (compositeDomain) {
+    const catalog = COMPOSITE_CATALOG.find(c => c.id === compositeDomain);
+    const name = catalog ? catalog.id.replace(/_/g, " ") : compositeDomain;
+    steps.push(`Best answered by the ${name} dashboard`);
+  } else {
+    steps.push("No single domain matches — showing full executive overview");
+  }
+
+  return steps;
 }
 
 const DATA_PATH = path.join(process.cwd(), "public", "data.json");
@@ -910,7 +1068,7 @@ function buildDataContext(data, intent, message) {
 }
 
 /* ─── Layer 3: Agent Response Builder (data-driven mock) ──────────────── */
-function buildAgentResponse(data, intent, message, context) {
+function buildAgentResponse(data, intent, message, context, options = {}) {
   const kpis = data?.kpis || {};
   const ek = data?.executiveKpis || {};
   const trends = data?.trends || {};
@@ -1219,7 +1377,7 @@ function buildAgentResponse(data, intent, message, context) {
     kind: "both",
     message: `Agent analysis (${intent})`,
     answer_text: answerText,
-    widgets: sanitizeWidgets(widgets),
+    widgets: options.skipWidgets ? [] : sanitizeWidgets(widgets),
     dashboard_mode: null,
     agent_kpis: kpiStrip
   };
@@ -1233,7 +1391,11 @@ function buildMockResponse(message, data, preferences, mode) {
     const intent = classifyIntent(message);
     const ctx = buildDataContext(data, intent, message);
     const response = buildAgentResponse(data, intent, message, ctx);
-    response.composite_domain = selectCompositeHeuristic(message);
+    const routing = selectCompositeHeuristic(message);
+    response.composite_domain = routing.primary;
+    response.supporting_composites = routing.supporting || [];
+    response.relevant_widgets = routing.relevant_widgets || [];
+    response.reasoning = buildHeuristicReasoning(message, intent, ctx, response.composite_domain);
     return response;
   }
 
@@ -1429,10 +1591,16 @@ app.post("/api/ai", async (req, res) => {
 
       const intent = classifyIntent(message);
       const ctx = buildDataContext(data, intent, message);
-      const response = buildAgentResponse(data, intent, message, ctx);
+      const response = buildAgentResponse(data, intent, message, ctx, { skipWidgets: true });
 
-      response.composite_domain = await routingPromise;
-      console.log("[Agent] composite routing:", { query: message, composite_domain: response.composite_domain, intent });
+      const routing = await routingPromise;
+      response.composite_domain = routing.primary;
+      response.supporting_composites = routing.supporting || [];
+      response.relevant_widgets = routing.relevant_widgets || [];
+
+      // AI-generated reasoning or data-driven fallback
+      response.reasoning = routing.reasoning || buildHeuristicReasoning(message, intent, ctx, response.composite_domain);
+      console.log("[Agent] composite routing:", { query: message, primary: response.composite_domain, supporting: response.supporting_composites, relevant_widgets: response.relevant_widgets, intent });
 
       return res.json(response);
     }
