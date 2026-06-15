@@ -5329,19 +5329,12 @@ const renderAgentDashboard = (payload, originalQuery) => {
         return filtered.slice(0, 2).map(toSoloCard);
       });
       cards = [...primaryWidgets, ...supportWidgets].filter(Boolean);
-
-      const kpis = (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length)
-        ? payload.agent_kpis.map(k => k.status ? k : { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" })
-        : [];
-      config = { kpis, cards };
+      config = { kpis: [], cards };
     } else {
       // No specific composite → full executive dashboard (lazy — only built when needed)
       const base = buildExecutiveConfig(dataStore || {});
-      const kpis = (Array.isArray(payload.agent_kpis) && payload.agent_kpis.length)
-        ? payload.agent_kpis.map(k => k.status ? k : { label: k.label || "", value: k.value || "—", direction: "up", trendText: "" })
-        : base.kpis;
       cards = base.cards;
-      config = { kpis, cards };
+      config = { kpis: [], cards };
     }
   }
 
