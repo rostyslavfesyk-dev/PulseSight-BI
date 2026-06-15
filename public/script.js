@@ -146,6 +146,7 @@ let editingCustomId = null;
 let selectedReportType = null;
 let selectedReportData = new Set();
 let pendingClarification = null;
+let pendingAgentClarification = null; // { originalQuery: string } or null
 let suggestionIndex = [
   "readmission rate",
   "length of stay",
@@ -456,6 +457,111 @@ const renderClarifyingMessage = ({ question, chips = [], index = 0, total = 1 },
     aiBody.appendChild(wrapper);
   }
   aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+/* ─── Agent Mode: AI-driven clarification (Claude-style) ──────────────── */
+const renderAgentClarification = (thinkingBubble, clarification, originalQuery) => {
+  const { question, options = [] } = clarification;
+
+  // 1. Transform thinking bubble → simple AI question message
+  thinkingBubble.className = "message ai";
+  thinkingBubble.textContent = question;
+  aiBody.scrollTop = aiBody.scrollHeight;
+
+  // 2. Remove any previous strip
+  removeAgentClarifyStrip();
+
+  // 3. Build options list inside the composer block
+  const composer = aiChat?.querySelector(".ai-chat-composer");
+  if (!composer) return;
+
+  const strip = document.createElement("div");
+  strip.className = "agent-clarify-strip";
+  strip.innerHTML = options.map((opt, i) =>
+    `<button class="agent-clarify-row${i === 0 ? " selected" : ""}" type="button" data-suggestion="${opt.replace(/"/g, "&quot;")}" data-index="${i}">` +
+      `<span class="agent-clarify-num">${i + 1}</span>` +
+      `<span class="agent-clarify-label">${opt}</span>` +
+    `</button>`
+  ).join("");
+
+  // Insert at the top of composer (before textarea)
+  composer.insertBefore(strip, composer.firstChild);
+
+  // 4. Store state: selected index + original placeholder; bypass required validation
+  const origPlaceholder = aiChatMessage.placeholder;
+  aiChatMessage.placeholder = "Write your own option…";
+  aiChatMessage.removeAttribute("required");
+  pendingAgentClarification = { originalQuery, selectedIndex: 0, origPlaceholder };
+
+  // 5. Click handler on option rows
+  strip.addEventListener("click", (e) => {
+    const row = e.target.closest(".agent-clarify-row");
+    if (!row) return;
+    const answer = row.dataset.suggestion || row.textContent.trim();
+    handleAgentClarificationAnswer(answer, originalQuery);
+  });
+
+  // 6. Focus textarea so keyboard works immediately
+  aiChatMessage.focus();
+};
+
+const moveClarifySelection = (delta) => {
+  if (!pendingAgentClarification) return;
+  const rows = Array.from(aiChat?.querySelectorAll(".agent-clarify-row") || []);
+  if (!rows.length) return;
+
+  const current = pendingAgentClarification.selectedIndex;
+  if (current >= 0) rows[current]?.classList.remove("selected");
+
+  let next;
+  if (current === -1) {
+    // From input → ArrowDown=first option, ArrowUp=last option
+    next = delta > 0 ? 0 : rows.length - 1;
+  } else {
+    next = current + delta;
+    // Past edges → deselect all, focus stays on input
+    if (next < 0 || next >= rows.length) {
+      pendingAgentClarification.selectedIndex = -1;
+      return;
+    }
+  }
+
+  pendingAgentClarification.selectedIndex = next;
+  rows[next]?.classList.add("selected");
+};
+
+const getSelectedClarifyOption = () => {
+  if (!pendingAgentClarification) return null;
+  const rows = aiChat?.querySelectorAll(".agent-clarify-row");
+  const row = rows?.[pendingAgentClarification.selectedIndex];
+  return row?.dataset.suggestion || row?.textContent.trim() || null;
+};
+
+const removeAgentClarifyStrip = () => {
+  aiChat?.querySelector(".agent-clarify-strip")?.remove();
+  // Restore original placeholder + required
+  if (pendingAgentClarification?.origPlaceholder) {
+    aiChatMessage.placeholder = pendingAgentClarification.origPlaceholder;
+  }
+  aiChatMessage.setAttribute("required", "");
+};
+
+const dismissAgentClarification = () => {
+  removeAgentClarifyStrip();
+  pendingAgentClarification = null;
+  // Show status message in chat
+  const status = document.createElement("div");
+  status.className = "message ai clarify-dismissed";
+  status.textContent = "Choice dismissed";
+  aiBody.appendChild(status);
+  aiBody.scrollTop = aiBody.scrollHeight;
+};
+
+const handleAgentClarificationAnswer = (answer, originalQuery) => {
+  removeAgentClarifyStrip();
+  pendingAgentClarification = null;
+  const enrichedMessage = `${originalQuery} — specifically: ${answer}`;
+  sendMessage(enrichedMessage);
 };
 
 const createThinkingBubble = () => {
@@ -4737,6 +4843,8 @@ const switchToSession = (id) => {
   if (!session) return;
   aiBody.innerHTML = "";
   pendingClarification = null;
+  pendingAgentClarification = null;
+  removeAgentClarifyStrip();
   session.messages.forEach((msg) => {
     const el = document.createElement("div");
     el.className = `message ${msg.role}`;
@@ -4755,6 +4863,8 @@ const deleteSession = (id) => {
     activeChatId = null;
     aiBody.innerHTML = "";
     pendingClarification = null;
+    pendingAgentClarification = null;
+    removeAgentClarifyStrip();
     chatSessions.length ? switchToSession(chatSessions[0].id) : setMode("home");
   }
   renderChatSidebar();
@@ -4829,6 +4939,8 @@ chatNewBtn?.addEventListener("click", () => {
   activeChatId = null;
   aiBody.innerHTML = "";
   pendingClarification = null;
+  pendingAgentClarification = null;
+  removeAgentClarifyStrip();
   if (chatSearchEl) { chatSearchEl.value = ""; chatSearchQuery = ""; }
   setMode("home");
   renderChatSidebar();
@@ -6240,6 +6352,8 @@ const sendMessage = async (message) => {
         pendingClarification.placeholder.remove();
       }
       pendingClarification = null;
+      pendingAgentClarification = null;
+      removeAgentClarifyStrip();
       message = combinedMessage;
     } else if (isFirstChatMessage && aiRequestMode !== "agent") {
       const steps = buildClarifyingQuestions(message);
@@ -6284,9 +6398,6 @@ const sendMessage = async (message) => {
     if (aiRequestMode === "agent") {
       const myRequestId = ++agentRequestId;
 
-      // 1. Dim existing dashboard in-place (cards stay visible but muted)
-      dimDashboard();
-
       const response = await fetch("/api/ai", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -6296,15 +6407,23 @@ const sendMessage = async (message) => {
 
       // Guard: abort if a newer request was fired
       if (myRequestId !== agentRequestId) {
-        undimDashboard();
         return;
       }
 
       if (payload.error) {
-        undimDashboard();
         thinkingBubble.textContent = payload.message || payload.error;
         return;
       }
+
+      // Check for AI-driven clarification — don't touch the dashboard at all
+      if (payload.kind === "clarification" && payload.clarification) {
+        pendingAgentClarification = { originalQuery: message };
+        renderAgentClarification(thinkingBubble, payload.clarification, message);
+        return;
+      }
+
+      // 1. Dim existing dashboard in-place (only when we have real data to render)
+      dimDashboard();
 
       // 2. Animate reasoning steps in the thinking bubble
       await animateReasoning(thinkingBubble, payload.reasoning);
@@ -6389,6 +6508,30 @@ aiChatMessage.addEventListener("input", () => autosizeTextarea(aiChatMessage));
 autosizeTextarea(aiChatMessage);
 
 aiChatMessage.addEventListener("keydown", (event) => {
+  // Agent clarification keyboard navigation
+  if (pendingAgentClarification) {
+    if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+      event.preventDefault();
+      moveClarifySelection(event.key === "ArrowUp" ? -1 : 1);
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dismissAgentClarification();
+      return;
+    }
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const typed = aiChatMessage.value.trim();
+      const answer = typed || (pendingAgentClarification.selectedIndex >= 0 ? getSelectedClarifyOption() : null);
+      if (answer) {
+        aiChatMessage.value = "";
+        autosizeTextarea(aiChatMessage);
+        handleAgentClarificationAnswer(answer, pendingAgentClarification.originalQuery);
+      }
+      return;
+    }
+  }
   if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     aiChatForm.requestSubmit();
@@ -6398,6 +6541,18 @@ aiChatMessage.addEventListener("keydown", (event) => {
 aiChatForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const message = aiChatMessage.value.trim();
+
+  // Intercept: if agent clarification is pending
+  if (pendingAgentClarification) {
+    const answer = message || getSelectedClarifyOption();
+    if (answer) {
+      aiChatMessage.value = "";
+      autosizeTextarea(aiChatMessage);
+      handleAgentClarificationAnswer(answer, pendingAgentClarification.originalQuery);
+    }
+    return;
+  }
+
   if (!message) return;
   aiChatMessage.value = "";
   autosizeTextarea(aiChatMessage);

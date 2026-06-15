@@ -4544,6 +4544,49 @@ h3,
   }
 }
 
+/* ─── Agent Reasoning (replaces thinking shimmer) ─────────────────────── */
+.message.ai.reasoning-active {
+  padding: 6px 0;
+  max-width: min(75%, 500px);
+}
+
+.reasoning-active .thinking-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 8px;
+}
+
+.reasoning-steps {
+  display: grid;
+  gap: 6px;
+  padding-left: 2px;
+}
+
+.reasoning-step {
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.45;
+  padding-left: 14px;
+  position: relative;
+  animation: reasoningFadeIn 0.35s ease both;
+}
+
+.reasoning-step::before {
+  content: "›";
+  position: absolute;
+  left: 0;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+@keyframes reasoningFadeIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
 .clarify-title {
   font-weight: var(--fw-semibold);
   margin-bottom: 6px;
@@ -4588,6 +4631,71 @@ h3,
 
 .suggestion-pill:active {
   transform: scale(0.97);
+}
+
+/* ─── Agent Clarification Strip (inside composer, list-style) ─────────── */
+.agent-clarify-strip {
+  display: flex;
+  flex-direction: column;
+  animation: clarifyReveal 0.3s ease-out;
+}
+@keyframes clarifyReveal {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.agent-clarify-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--text-base);
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  line-height: var(--lh-normal);
+  border-radius: 8px;
+}
+.agent-clarify-row + .agent-clarify-row {
+  border-top: 1px solid var(--border);
+}
+.agent-clarify-row:last-child {
+  margin-bottom: 4px;
+}
+.agent-clarify-row.selected {
+  background: rgba(17, 24, 39, 0.06);
+}
+.agent-clarify-row:hover {
+  background: rgba(17, 24, 39, 0.04);
+}
+.agent-clarify-row.selected:hover,
+.agent-clarify-row:active {
+  background: rgba(17, 24, 39, 0.08);
+}
+.agent-clarify-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ink, #111827);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.agent-clarify-label {
+  flex: 1;
+}
+.clarify-dismissed {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-style: italic;
+  padding: 4px 0;
 }
 
 .ai-widget-card .card-header h3 {

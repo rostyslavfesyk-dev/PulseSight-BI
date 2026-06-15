@@ -71,7 +71,7 @@ const COMPOSITE_AFFINITY = {
 /* ─── AI Composite Router (uses OpenAI to pick the best composite + explain why) */
 async function selectCompositeWithAI(message) {
   if (!client || aiMode === "mock") {
-    return { ...selectCompositeHeuristic(message), reasoning: null };
+    return { ...selectCompositeHeuristic(message), reasoning: null, clarification: null };
   }
 
   const catalogText = COMPOSITE_CATALOG
@@ -89,13 +89,31 @@ async function selectCompositeWithAI(message) {
             "Given a user's query, pick the PRIMARY composite dashboard that best answers it, " +
             "plus 1-2 SUPPORTING composites that provide useful context.\n\n" +
             "Rules:\n" +
-            "- primary: the single best-matching composite. ALWAYS pick a primary if ANY composite is even partially relevant — " +
-            "prefer showing a focused view over a generic executive overview. Only use null for truly vague queries like 'overview' or 'what is happening'\n" +
+            "- primary: the single best-matching composite. Pick a primary if one composite is clearly the best match. " +
+            "Prefer showing a focused view over a generic executive overview. Only use null when clarifying OR for truly vague queries like 'overview'.\n" +
+            "- CLARIFICATION (IMPORTANT — check this FIRST): If the query could reasonably map to 2+ DIFFERENT composites " +
+            "and there is no clear winner, you MUST return a clarification object instead of guessing. " +
+            "Set primary to null, supporting to [], and provide clarification with a short question and 2-3 option strings. " +
+            "Each option should be specific enough that choosing it clearly points to one composite.\n" +
+            "  Examples of ambiguous queries that MUST clarify:\n" +
+            "  * 'revenue' or 'show me revenue' → could be revenue_leakage (bad debt) OR revenue_cycle (claims/AR)\n" +
+            "  * 'dialysis' → could be dialysis_quality (clinical ops) OR home_dialysis (adoption program)\n" +
+            "  * 'facility' or 'facilities' → could be ranked_outlier (rankings) OR facility (comparison)\n" +
+            "  Examples of clear queries that should NOT clarify:\n" +
+            "  * 'bad debt analysis' → clearly revenue_leakage\n" +
+            "  * 'claims processing efficiency' → clearly revenue_cycle\n" +
+            "  * 'readmission trends' → clearly ranked_outlier\n" +
             "- supporting: 1-2 composites that add context to the primary (never repeat primary)\n" +
-            "- If primary is null (executive overview), supporting should be empty []\n" +
-            "- relevant_widgets: pick 3-6 specific widget labels from the primary and supporting composites " +
-            "that most directly answer the query. Use EXACT labels from the widget lists. " +
-            "Fewer is better — only include what helps answer the question.\n" +
+            "- If primary is null, supporting should be empty []\n" +
+            "- relevant_widgets: pick 3-6 specific widget labels that most directly answer the SPECIFIC query. " +
+            "Use EXACT labels from the widget lists. Rules for widget selection:\n" +
+            "  * Prioritize PRIMARY composite widgets — most (3-4) should come from primary\n" +
+            "  * Only include supporting widgets if they directly address the user's question\n" +
+            "  * Match the query's SPECIFIC intent, not just the general domain. " +
+            "E.g. 'demographic segmentation' → Cohort Builder, Equity Comparison, Risk Distribution (demographics-focused); " +
+            "NOT Readmission Ranking or Quality vs Margin (those are facility-focused)\n" +
+            "  * If the query contains '— specifically:', focus widgets tightly on the part after 'specifically'\n" +
+            "  * Fewer is better — only include what helps answer the question\n" +
             "- Return 3-4 short reasoning steps (each 6-12 words) showing your thought process\n" +
             "- Write like an analyst thinking out loud, not like a system log. Use plain language.\n\n" +
             "Available composite dashboards:\n" + catalogText
@@ -111,7 +129,7 @@ async function selectCompositeWithAI(message) {
           schema: {
             type: "object",
             additionalProperties: false,
-            required: ["primary", "supporting", "reasoning", "relevant_widgets"],
+            required: ["primary", "supporting", "reasoning", "relevant_widgets", "clarification"],
             properties: {
               primary: {
                 type: ["string", "null"],
@@ -141,6 +159,15 @@ async function selectCompositeWithAI(message) {
               relevant_widgets: {
                 type: "array",
                 items: { type: "string" }
+              },
+              clarification: {
+                type: ["object", "null"],
+                properties: {
+                  question: { type: "string" },
+                  options: { type: "array", items: { type: "string" } }
+                },
+                required: ["question", "options"],
+                additionalProperties: false
               }
             }
           }
@@ -149,6 +176,13 @@ async function selectCompositeWithAI(message) {
     });
 
     const parsed = JSON.parse(resp.output_text);
+    console.log("[AI Router] raw response:", JSON.stringify(parsed, null, 2));
+
+    // AI-driven clarification: short-circuit before any fallback logic
+    if (parsed.clarification) {
+      return { primary: null, supporting: [], reasoning: parsed.reasoning || [], relevant_widgets: [], clarification: parsed.clarification };
+    }
+
     let primary = parsed.primary;
     let supporting = parsed.supporting || [];
 
@@ -169,10 +203,10 @@ async function selectCompositeWithAI(message) {
       if (affinity.length) supporting.push(affinity[0]);
     }
 
-    return { primary, supporting, reasoning: parsed.reasoning, relevant_widgets: parsed.relevant_widgets || [] };
+    return { primary, supporting, reasoning: parsed.reasoning, relevant_widgets: parsed.relevant_widgets || [], clarification: null };
   } catch (e) {
     console.error("Composite routing AI error, falling back:", e.message);
-    return { ...selectCompositeHeuristic(message), reasoning: null };
+    return { ...selectCompositeHeuristic(message), reasoning: null, clarification: null };
   }
 }
 
@@ -232,7 +266,7 @@ function selectCompositeHeuristic(message) {
     if (affinity.length) supporting.push(affinity[0]);
   }
 
-  return { primary, supporting, relevant_widgets: [] };
+  return { primary, supporting, relevant_widgets: [], clarification: null };
 }
 
 /* ─── Data-driven reasoning for mock/heuristic mode ────────────────────── */
@@ -1594,6 +1628,16 @@ app.post("/api/ai", async (req, res) => {
       const response = buildAgentResponse(data, intent, message, ctx, { skipWidgets: true });
 
       const routing = await routingPromise;
+
+      // AI-driven clarification: return early so the frontend can show options
+      if (routing.clarification) {
+        return res.json({
+          kind: "clarification",
+          clarification: routing.clarification,
+          reasoning: routing.reasoning || []
+        });
+      }
+
       response.composite_domain = routing.primary;
       response.supporting_composites = routing.supporting || [];
       response.relevant_widgets = routing.relevant_widgets || [];
